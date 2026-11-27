@@ -14,12 +14,14 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONException;
 import java.io.IOException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -28,19 +30,22 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 final class DiscoverPage {
-    private final Activity ctx;
+    private final MainActivity ctx;
     private final Ui ui;
     private final SharedPreferences prefs;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final ExecutorService downloads = Executors.newSingleThreadExecutor();
     private Future<?> request;
     private int generation;
     private List<YouTube.Video> results = Collections.emptyList();
     private String status = "";
     private EditText query;
     private TextView hint;
+    private Button save;
+    private TextView downloadStatus;
     private ListView list;
 
-    DiscoverPage(Activity ctx, Ui ui) {
+    DiscoverPage(MainActivity ctx, Ui ui) {
         this.ctx = ctx;
         this.ui = ui;
         prefs = ctx.getSharedPreferences("discover", Context.MODE_PRIVATE);
@@ -49,7 +54,7 @@ final class DiscoverPage {
         page.addView(ui.heading("Discover"));
         query = new EditText(ctx);
         query.setSingleLine();
-        query.setHint("Search music videos or paste a YouTube link");
+        query.setHint("Search YouTube or paste a media link");
         query.setText(previous);
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         query.setOnEditorActionListener((v, action, event) -> {
@@ -62,6 +67,11 @@ final class DiscoverPage {
         ui.grow(actions, ui.button("Open YouTube", this::web));
         ui.grow(actions, ui.button("API key", this::keyDialog));
         page.addView(actions);
+        save = ui.button("Save audio from link", this::confirmSave);
+        page.addView(save);
+        downloadStatus = ui.text("", 14, Ui.SOFT);
+        downloadStatus.setVisibility(View.GONE);
+        page.addView(downloadStatus);
         hint = ui.text("", 14, Ui.SOFT);
         ui.pad(hint, 2, 6);
         page.addView(hint);
@@ -84,6 +94,39 @@ final class DiscoverPage {
         generation++;
         if (request != null) request.cancel(true);
     }
+    private void confirmSave() {
+        if (!save.isEnabled()) return;
+        URI link;
+        try { link = AudioDownload.link(query()); }
+        catch (IllegalArgumentException e) { query.setError(e.getMessage()); return; }
+        new AlertDialog.Builder(ctx).setTitle("Save audio?")
+                .setMessage("Save the best available audio from " + link.getHost()
+                        + " to Music/akula.fm. Only save media you have permission to download.")
+                .setPositiveButton("Save audio", (d,w) -> {
+                    save.setEnabled(false);
+                    downloadStatus.setVisibility(View.VISIBLE);
+                    downloadStatus.setText("Downloading and extracting audio...");
+                    downloads.execute(() -> {
+                        try {
+                            String name = AudioDownload.save(ctx, link);
+                            finishSave("Saved " + name + " to Music/akula.fm", true);
+                        } catch (IOException | SecurityException | IllegalStateException e) {
+                            finishSave("Save failed: " + e.getMessage(), false);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            finishSave("Download cancelled.", false);
+                        }
+                    });
+                }).setNegativeButton("Cancel", null).show();
+    }
+    private void finishSave(String text, boolean saved) {
+        ctx.runOnUiThread(() -> {
+            if (ctx.isDestroyed()) return;
+            downloadStatus.setText(text);
+            save.setEnabled(true);
+            if (saved) ctx.refresh();
+        });
+    }
     private void submit() {
         String q = query().trim();
         if (q.isEmpty()) { query.setError("Enter a search or a YouTube link."); return; }
@@ -91,7 +134,7 @@ final class DiscoverPage {
         YouTube.Video link = YouTube.fromLink(q);
         if (link != null) { select(link); return; }
         if (q.startsWith("https://") || q.startsWith("http://")) {
-            query.setError("Use a YouTube video link or search by name."); return;
+            confirmSave(); return;
         }
         if (!hasKey()) { web(); return; }
         cancel();
@@ -162,5 +205,5 @@ final class DiscoverPage {
         dialog.show();
     }
     private void reset() { cancel(); results = Collections.emptyList(); status = ""; render(); }
-    void close() { cancel(); network.shutdownNow(); }
+    void close() { cancel(); network.shutdownNow(); downloads.shutdownNow(); }
 }

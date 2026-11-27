@@ -2,6 +2,28 @@ plugins {
     id 'com.android.application'
 }
 
+def licenseAssets = tasks.register('prepareLicenseAssets', Sync) {
+    into layout.buildDirectory.dir('generated/akulaLicenseAssets')
+    into('licenses') {
+        from rootProject.file('LICENSE')
+        from rootProject.file('licenses')
+    }
+}
+
+def runtimeDir = rootProject.layout.buildDirectory.dir('source-runtime')
+def checkDownloader = tasks.register('checkDownloader', Exec) {
+    def python = System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3'
+    commandLine python, '-B', rootProject.file('native/bundle.py'), 'check', '--runtime', runtimeDir.get().asFile
+    inputs.dir(rootProject.file('native'))
+    inputs.files(runtimeDir)
+    def stamp = layout.buildDirectory.file('intermediates/akula-runtime/verified')
+    outputs.file(stamp)
+    doLast {
+        stamp.get().asFile.parentFile.mkdirs()
+        stamp.get().asFile.text = 'verified\n'
+    }
+}
+
 android {
     namespace 'fm.akula.player'
     compileSdk 36
@@ -10,13 +32,47 @@ android {
         applicationId 'fm.akula.player'
         minSdk 29
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // The source build strips these PIEs; do not change the verified bytes when packaging.
+            keepDebugSymbols += ['**/libpython.so', '**/libffmpeg.so', '**/libffprobe.so']
+        }
+    }
+    sourceSets.main.assets.srcDir(licenseAssets)
+    sourceSets.main.assets.srcDir(runtimeDir.map { it.dir('assets') })
+    sourceSets.main.jniLibs.srcDir(runtimeDir.map { it.dir('jni') })
+}
+
+tasks.named('preBuild') { dependsOn licenseAssets }
+tasks.configureEach {
+    // Java can be compiled independently, but no variant may package unchecked native inputs.
+    if (name ==~ /merge[A-Z].*(Assets|NativeLibs)/) dependsOn checkDownloader
+}
+
+tasks.register('releaseDependencySources', Zip) {
+    archiveFileName = 'dependency-sources.zip'
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    from providers.provider {
+        def modules = configurations.releaseRuntimeClasspath.resolvedConfiguration.resolvedArtifacts
+                .collect { it.moduleVersion.id }.toSet()
+        // This compatibility JAR contains only Maven metadata and has no sources artifact.
+        def sourceJars = modules.findAll { it.toString() != 'com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava' }
+                .collect { dependencies.create("${it.group}:${it.name}:${it.version}:sources@jar") }
+        def sources = configurations.detachedConfiguration(*sourceJars)
+        sources.transitive = false
+        sources.files
     }
 }
 

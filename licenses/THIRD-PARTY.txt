@@ -1,0 +1,31 @@
+akula.fm - third-party notices
+
+The GPLv3 grant for akula.fm does not replace its dependencies' original
+licenses. See licenses/native/ in the APK for the notices of the source-built
+Python, yt-dlp, FFmpeg, their dependencies and Android compiler runtime.
+No Seal application, youtubedl-android AAR or Termux package is included.
+The following JVM libraries use the Apache License, Version 2.0 (see Apache-2.0.txt):
+
+* AndroidX (including Activity, Core, Lifecycle, Media and Media3/ExoPlayer):
+  The Android Open Source Project and contributors.
+  https://android.googlesource.com/platform/frameworks/support/
+  https://github.com/androidx/media
+* Guava for Android and failureaccess: Google and the Guava contributors.
+  https://github.com/google/guava
+* Kotlin standard library and JetBrains annotations: JetBrains and contributors.
+  https://github.com/JetBrains/kotlin
+  https://github.com/JetBrains/java-annotations
+* kotlinx.coroutines: JetBrains and contributors. See kotlinx-coroutines-NOTICE.txt.
+  https://github.com/Kotlin/kotlinx.coroutines
+* JSpecify annotations: the JSpecify authors.
+  https://github.com/jspecify/jspecify
+
+Kotlin's standard library includes collections derived from GWT
+(Copyright 2007-2008 Google Inc.) and unsigned arithmetic from Guava
+(Copyright 2011 The Guava Authors), under Apache 2.0. JVM math functions
+derived from Boost special math functions (Copyright Eric Ford & Hubert
+Holin 2001) use the Boost Software License 1.0; see Boost-1.0.txt.
+https://github.com/JetBrains/kotlin/blob/v2.0.21/license/README.md
+
+The Gradle wrapper, distributed in the source tree rather than the APK,
+is an Apache-2.0 build tool: https://github.com/gradle/gradle.

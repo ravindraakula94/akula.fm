@@ -1,0 +1,101 @@
+Android audio tools for akula.fm
+================================
+
+From the repository root (PowerShell; x86_64 Linux/WSL, no sudo):
+
+  wsl.exe -d AzureLinux3.0 --exec bash native/setup-ndk.sh
+  wsl.exe -d AzureLinux3.0 --exec bash native/build-ffmpeg.sh
+  wsl.exe -d AzureLinux3.0 --exec bash native/build-ffmpeg.sh --verify-only
+
+setup-ndk.sh is unnecessary if the verified r28c NDK is already provisioned.
+Pass ABI names after the script or --verify-only to select a subset; for early
+emulator testing pass x86_64. AKULA_NATIVE_CACHE, AKULA_NATIVE_OUT and AKULA_JOBS
+are as defined in common.sh. Use a Linux filesystem for the cache. The build
+uses ordinary host shell/build tools (including GNU make, a host C compiler,
+curl, tar with gzip/xz, and Python 3 for notices); it installs nothing globally.
+No nasm, Android binary package, AAR or host codec library is required.
+
+Exact corresponding inputs for these programs
+--------------------------------------------
+* $CACHE/sources/ffmpeg-9.1.tar.xz: upstream stable release, 2026-11-20.
+  Its detached .asc signature was checked when pinning, against FFmpeg's
+  published release key FCF986EA15E6E293A5644F10B4322F04D67658D8.
+* $CACHE/sources/lame-3.100.tar.gz: original LAME 3.100 source tarball
+  from Debian's source pool, matching the SHA-256 in lame_3.100-6.dsc.
+* native/ffmpeg.tsv: exact URLs and SHA-256 for both archives; the recipe
+  verifies cached and newly downloaded bytes. Neither project is patched.
+* native/common.sh, native/setup-ndk.sh, native/ndk.tsv, native/build-ffmpeg.sh,
+  native/ffmpeg-notices.sh and native/ffmpeg-NOTICE.txt. The NDK is the pinned
+  Linux r28c 28.2.13676358 toolchain (Android API 29). Its Clang 19.0.1
+  identifies Android LLVM revision 97a699bf4812a18fb657c2779f5296a4ab2694d2.
+
+Every selected ABI starts from freshly unpacked sources in $WORK/ffmpeg/<abi>.
+That directory retains lame.log, configure.log (the resolved component list),
+make.log, the generated headers/configuration and static archives. LLD maps
+in the FFmpeg tree (ffmpeg_g.map and ffprobe_g.map) show which archive
+members actually contributed sections to each executable. The only
+non-system libraries linked into ffmpeg and ffprobe are compiled there:
+libavcodec, libavformat, libavfilter, libavutil, libswresample and libmp3lame.
+The only other archive contributing sections in the eight LLD maps is the
+target's NDK libclang_rt.builtins-*-android.a. The NDK supplies the C runtime
+startup objects and its libatomic.a compatibility script (no code of its own).
+iconv, when reported by configure, is part of Android's libc, not libiconv.
+--as-needed drops unused NDK stubs; only libc.so and libm.so occur in the
+eight final DT_NEEDED tables.
+LAME's frontend and mpg123 decoder are disabled. FFmpeg enables GPL and
+version3; no nonfree components, TLS, network protocols, devices, FFplay,
+hardware acceleration or C++ runtime are bundled.
+
+Supported operation and integration
+-----------------------------------
+Both programs are stripped Android PIE executables with .so packaging names,
+not JNI libraries to load. Execute them out of the installed native library
+directory. With the pinned yt-dlp, pass the complete libffmpeg.so filename
+as ffmpeg_location, not just that directory: it discovers libffprobe.so by
+substituting the basename. No symlinks or runtime extraction of executable
+code into a writable directory are needed.
+
+Python downloads the authorized media. FFmpeg only gets local paths or pipes.
+The build probes and remuxes common AAC/M4A, MP3, Opus, Vorbis, FLAC, WAV and
+audio in MP4, Matroska/WebM or MPEG-TS. It can stream-copy existing audio;
+libmp3lame encodes yt-dlp's MP3 fallback. AAC, ALAC, FLAC and PCM s16le
+encoding and audio resampling are also present. Opus/Vorbis can be copied and
+decoded; requesting libopus/libvorbis encoding is outside this profile. Video
+parsers assist probing without adding video decoding/transcoding. No HLS/DASH
+or remote-URL support is implied. For i686 only, FFmpeg uses its C fallback
+instead of inline asm with absolute symbol references; Android forbids text
+relocations in executables. Upstream's optional HTML graph report contains
+browser-side CDN references; the importer does not request or display that
+report, and the native build neither fetches nor bundles those JS libraries.
+
+Outputs and checks
+------------------
+$OUT/jni/<abi>/libffmpeg.so and libffprobe.so are staged after checking
+all requested components and running NDK llvm-readelf. --verify-only repeats
+the ELF tests against the staged bytes: class/machine, ET_DYN, Android
+interpreter and API-29/r28c note, DF_1_PIE, no TEXTREL/RPATH/RUNPATH, an
+allowlist of Android system DT_NEEDED entries, and alignment/congruence of
+every PT_LOAD for 16 KiB pages. The build prints SHA-256 of both staged files.
+ELF checks do not replace installed-device tests or APK ZIP alignment checks.
+
+$OUT/assets/licenses/native/ffmpeg/ includes FFmpeg and LAME license texts
+and credits, file-specific notices from each target's compiler dependencies,
+and the NDK notices (which include the LLVM and sysroot notices). Package
+those assets and retain both exact source archives and the above build
+materials for the common corresponding-source bundle; a binary hash alone
+is not corresponding source.
+
+Local clean-build SHA-256 baseline (FFmpeg 9.1 / LAME 3.100 / NDK r28c):
+
+  arm64-v8a
+    libffmpeg.so   0c5ac990380150cbf07ac5822b26dbaeb05b36ef93e9b8c8d5b7586e8f8cf78f
+    libffprobe.so  bf309c0955cbc301dbfb4a02f328e3eac3d4676afcf02d5e026dc14646b9cd1d
+  armeabi-v7a
+    libffmpeg.so   9ff9147fef4204c5b9aae39f506903d28d38f983dde4ebc4ed1fb8f93c381499
+    libffprobe.so  ee4c225700bc9b5c53c8fdf6d2d9798e79c7321d09678a015ec1e5cce45922d1
+  x86
+    libffmpeg.so   0ee39f25478ecb9741dcdb5c5c53d5f7112bf0c987b163005c41629a6e640deb
+    libffprobe.so  442e9af68b2f6580867779774fa95052a55cd26046e16e5820d6f7e168ce65e8
+  x86_64
+    libffmpeg.so   f6d9e86dbfb4388ff5f85cf7f9334530308c9c3fffd3324fb88d07958387ab98
+    libffprobe.so  70da8ca72d437d6da557e3cc99d3ab33d06d981d35f118f2390b62b71545ff96

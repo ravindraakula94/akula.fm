@@ -1,0 +1,77 @@
+component	recipe	installedPathGlobs
+yt-dlp	-	__main__.py;yt_dlp/*
+yt-dlp-ejs	-	yt_dlp_ejs/*
+Mutagen	-	usr/lib/python3.12/site-packages/mutagen/*
+PyCryptodomex	python-pycryptodomex	usr/lib/python3.12/site-packages/Cryptodome/*
+CPython	python	usr/bin/python3.12;usr/lib/libpython*.so*;usr/lib/python3.12/*
+QuickJS	quickjs	usr/bin/qjs;usr/lib/quickjs/*
+FFmpeg	ffmpeg	usr/bin/ffmpeg;usr/bin/ffprobe;usr/lib/libavcodec.so*;usr/lib/libavdevice.so*;usr/lib/libavfilter.so*;usr/lib/libavformat.so*;usr/lib/libavutil.so*;usr/lib/libpostproc.so*;usr/lib/libswresample.so*;usr/lib/libswscale.so*
+CA certificates	ca-certificates	usr/etc/tls/cert.pem
+OpenSSL	openssl	usr/etc/tls/openssl.cnf;usr/lib/libssl.so*;usr/lib/libcrypto.so*;usr/lib/ossl-modules/*;usr/lib/engines-3/*
+Readline	readline	usr/etc/inputrc;usr/lib/libreadline.so*;usr/lib/libhistory.so*
+ncurses (including ui-libs)	ncurses	usr/lib/libcurses*;usr/lib/libncurses*;usr/lib/libtermcap*;usr/lib/libtinfo*;usr/lib/libtic.so*;usr/lib/libform*;usr/lib/libmenu*;usr/lib/libpanel*
+Android libc++	libc++	usr/lib/libc++_shared.so
+Android support	libandroid-support	usr/lib/libandroid-support.so
+Android POSIX semaphore	libandroid-posix-semaphore	usr/lib/libandroid-posix-semaphore.so
+Android glob	libandroid-glob	usr/lib/libandroid-glob.so
+Android wrapper stubs	libandroid-stub	usr/lib/libandroid.so;usr/lib/libmediandk.so;usr/lib/libOpenSLES.so
+bzip2	libbz2	usr/lib/libbz2.so*
+libcrypt	libcrypt	usr/lib/libcrypt.so*
+Expat	libexpat	usr/lib/libexpat.so*
+libffi	libffi	usr/lib/libffi.so*
+XZ	liblzma	usr/lib/liblzma.so*
+SQLite	libsqlite	usr/lib/libsqlite3.so*
+GDBM	gdbm	usr/lib/libgdbm*.so*
+zlib	zlib	usr/lib/libz.so*
+fontconfig	fontconfig	usr/lib/libfontconfig.so*
+FreeType	freetype	usr/lib/libfreetype.so*
+FriBidi	fribidi	usr/lib/libfribidi.so*
+Game Music Emu	game-music-emu	usr/lib/libgme.so*
+HarfBuzz	harfbuzz	usr/lib/libharfbuzz*.so*;usr/lib/girepository-1.0/HarfBuzz*
+libaom	libaom	usr/lib/libaom.so*
+libass	libass	usr/lib/libass.so*
+libbluray	libbluray	usr/lib/libbluray.so*
+dav1d	libdav1d	usr/lib/libdav1d.so*
+GnuTLS	libgnutls	usr/lib/libgnutls*.so*
+GNU libiconv	libiconv	usr/lib/libiconv.so*;usr/lib/libcharset.so*
+LAME	libmp3lame	usr/lib/libmp3lame.so*
+OpenCORE AMR	libopencore-amr	usr/lib/libopencore-amr*.so*
+libopenmpt	libopenmpt	usr/lib/libopenmpt.so*
+Opus	libopus	usr/lib/libopus.so*
+rav1e	librav1e	usr/lib/librav1e.so*
+SoXR	libsoxr	usr/lib/libsoxr*.so*
+SRT	libsrt	usr/lib/libsrt.so*
+libssh	libssh	usr/lib/libssh.so*
+Theora	libtheora	usr/lib/libtheora*.so*
+v4l-utils	libv4l	usr/lib/libv4l*.so*;usr/lib/v4l*.so*;usr/lib/libv4l/*
+vid.stab	libvidstab	usr/lib/libvidstab.so*
+VMAF	libvmaf	usr/lib/libvmaf.so*
+VisualOn AMR-WB	libvo-amrwbenc	usr/lib/libvo-amrwbenc.so*
+Vorbis	libvorbis	usr/lib/libvorbis*.so*
+libvpx	libvpx	usr/lib/libvpx.so*
+WebP	libwebp	usr/lib/libwebp*.so*;usr/lib/libsharpyuv.so*
+x264	libx264	usr/lib/libx264.so*
+x265	libx265	usr/lib/libx265.so*
+libxml2	libxml2	usr/lib/libxml2.so*
+zimg	libzimg	usr/lib/libzimg.so*
+ZeroMQ	libzmq	usr/lib/libzmq.so*
+Little CMS	littlecms	usr/lib/liblcms2.so*
+OpenCL ICD loader	ocl-icd	usr/lib/libOpenCL.*
+Rubber Band	rubberband	usr/lib/librubberband*.so*
+SVT-AV1	svt-av1	usr/lib/libSvtAv1Enc.so*
+Xvid	xvidcore	usr/lib/libxvidcore.so*
+libudfread	libudfread	usr/lib/libudfread.so*
+FFTW	fftw	usr/lib/libfftw3*.so*
+Ogg	libogg	usr/lib/libogg.so*
+GLib	glib	usr/lib/libgio-2.0.so*;usr/lib/libglib-2.0.so*;usr/lib/libgmodule-2.0.so*;usr/lib/libgobject-2.0.so*;usr/lib/libgthread-2.0.so*;usr/lib/libgirepository-2.0.so*;usr/lib/glib-2.0/*;usr/lib/girepository-1.0/*
+Graphite2	libgraphite	usr/lib/libgraphite2.so*
+mpg123	libmpg123	usr/lib/libmpg123.so*;usr/lib/libout123.so*;usr/lib/libsyn123.so*
+PCRE2	pcre2	usr/lib/libpcre2*.so*
+libsamplerate	libsamplerate	usr/lib/libsamplerate.so*
+libsodium	libsodium	usr/lib/libsodium.so*
+GNU libidn2	libidn2	usr/lib/libidn2.so*
+GNU libunistring	libunistring	usr/lib/libunistring.so*
+Nettle	libnettle	usr/lib/libnettle.so*;usr/lib/libhogweed.so*
+GMP	libgmp	usr/lib/libgmp.so*;usr/lib/libgmpxx.so*
+libpng	libpng	usr/lib/libpng*.so*
+Brotli	brotli	usr/lib/libbrotli*.so*

@@ -1,3 +1,6 @@
 * text=auto
 /gradlew text eol=lf
+/native/** text eol=lf
+/LICENSE text eol=lf
+/licenses/** text eol=lf
 *.bat text eol=crlf

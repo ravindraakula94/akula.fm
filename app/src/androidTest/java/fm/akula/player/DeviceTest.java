@@ -12,6 +12,8 @@ import android.database.Cursor;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.Build;
 import android.os.CancellationSignal;
@@ -33,6 +35,7 @@ import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import org.junit.Test;
 import org.junit.Assume;
+import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -40,9 +43,14 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -73,6 +81,87 @@ public class DeviceTest {
         byte[] buffer = new byte[8192];
         int n;
         while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+    }
+    @Test public void sourceBuiltToolsTranscodePcmWhenThereIsNoCopyMapping() throws Exception {
+        File work = Files.createTempDirectory(ctx.getCacheDir().toPath(), "pcm-conversion-").toFile();
+        try {
+            File pcm = new File(work, "original.wav");
+            try (InputStream in = instr.getContext().getAssets().open("audio/pulse.wav")) {
+                Files.copy(in, pcm.toPath());
+            }
+            File container = new File(work, "pcm.mkv"), log = new File(work, "fixture.log");
+            File ffmpeg = new File(ctx.getApplicationInfo().nativeLibraryDir, "libffmpeg.so");
+            Process wrap = new ProcessBuilder(ffmpeg.getAbsolutePath(), "-nostdin", "-loglevel", "error",
+                    "-i", pcm.getAbsolutePath(), "-map", "0:a:0", "-c:a", "copy", container.getAbsolutePath())
+                    .redirectErrorStream(true).redirectOutput(log).start();
+            try {
+                assertTrue("Timed out creating PCM Matroska fixture", wrap.waitFor(20, TimeUnit.SECONDS));
+                assertEquals(new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8), 0, wrap.exitValue());
+            } finally { wrap.destroy(); }
+            JSONObject info = new JSONObject().put("id", "pcm").put("title", "pcm")
+                    .put("extractor", "generic").put("extractor_key", "Generic")
+                    .put("webpage_url", "https://example.invalid/pcm").put("url", Uri.fromFile(container).toString())
+                    .put("ext", "mkv").put("vcodec", "none").put("acodec", "pcm_s16le");
+            File metadata = new File(work, "fixture.json");
+            Files.write(metadata.toPath(), info.toString().getBytes(StandardCharsets.UTF_8));
+            List<String> options = new ArrayList<>(AudioDownload.audioOptions());
+            // The local source is a test fixture, not an accepted URL in the application.
+            options.addAll(Arrays.asList("--enable-file-urls", "--load-info-json", metadata.getAbsolutePath(),
+                    "--no-simulate", "--extract-audio", "--audio-format", "best", "--output",
+                    new File(work, "converted.%(ext)s").getAbsolutePath()));
+            DownloaderRuntime.run(ctx, work, options);
+            File mp3 = new File(work, "converted.mp3");
+            MediaExtractor stream = new MediaExtractor();
+            try {
+                stream.setDataSource(mp3.getAbsolutePath());
+                assertEquals(1, stream.getTrackCount());
+                assertEquals("audio/mpeg", stream.getTrackFormat(0).getString(MediaFormat.KEY_MIME));
+            } finally { stream.release(); }
+            ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());
+            try { assertDecodes(player, Uri.fromFile(mp3), "source-built MP3 conversion"); }
+            finally { onMain(() -> { player.release(); return null; }); }
+        } finally { AudioDownload.clean(work.toPath()); }
+    }
+    @Test public void authorizedHttpsVideoSavesPlayableAudioWithoutExternalDownloader() throws Exception {
+        Assume.assumeTrue("Opt in to the public CC0 network fixture with authorizedMediaSmoke=true",
+                "true".equals(InstrumentationRegistry.getArguments().getString("authorizedMediaSmoke")));
+        String url = "https://raw.githubusercontent.com/mdn/interactive-examples/c5005c107a373b57110db39469c1627456bc0a0e/"
+                + "live-examples/media/cc0-videos/friday.mp4";
+        Uri saved = null;
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            find(By.text("Discover")).click();
+            find(By.clazz("android.widget.EditText")).setText(url);
+            find(By.text("Save audio from link")).click();
+            find(By.text(Pattern.compile("Save audio", Pattern.CASE_INSENSITIVE))).click();
+            UiObject2 result = device.wait(Until.findObject(By.text(Pattern.compile("(Saved |Save failed:).*"))), 120000);
+            assertNotNull("Import never reported its result", result);
+            String status = result.getText();
+            assertTrue(status, status.startsWith("Saved ") && status.endsWith(" to Music/akula.fm"));
+            String name = status.substring(6, status.length() - " to Music/akula.fm".length());
+            Uri media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            try (Cursor c = ctx.getContentResolver().query(media, new String[]{"_id","is_pending","_size"},
+                    "relative_path=? AND _display_name=?", new String[]{AudioDownload.DIRECTORY, name}, null)) {
+                assertNotNull(c); assertTrue(c.moveToFirst());
+                saved = ContentUris.withAppendedId(media, c.getLong(0));
+                assertEquals(0, c.getInt(1)); assertTrue(c.getLong(2) > 0);
+            }
+            MediaExtractor tracks = new MediaExtractor();
+            try {
+                tracks.setDataSource(ctx, saved, null);
+                assertEquals("Expected just the original AAC audio, no video", 1, tracks.getTrackCount());
+                assertEquals("audio/mp4a-latm", tracks.getTrackFormat(0).getString(MediaFormat.KEY_MIME));
+            } finally { tracks.release(); }
+            ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());
+            try { assertDecodes(player, saved, name); }
+            finally { onMain(() -> { player.release(); return null; }); }
+            long mediaId = ContentUris.parseId(saved);
+            Library.Scan ownImports = Library.read(ctx.getContentResolver(), false, null, new CancellationSignal());
+            assertTrue("Import missing from the library without broad audio access", ownImports.tracks().stream()
+                    .anyMatch(t -> ContentUris.parseId(t.uri()) == mediaId));
+            find(By.text("Library")).click();
+            find(By.textStartsWith("friday"));
+            Log.i("AkulaDeviceTest", "Imported CC0 video as playable audio: " + name);
+        } finally { if (saved != null) ctx.getContentResolver().delete(saved, null, null); }
     }
     @Test public void commonFormatsProduceDecodedAudioOnDevice() throws Exception {
         ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());

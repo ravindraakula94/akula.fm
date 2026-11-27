@@ -28,12 +28,10 @@ final class Library {
         List<Track> tracks = new ArrayList<>();
         Map<String,Track> paths = new HashMap<>(), byUri = new HashMap<>();
         List<String> errors = new ArrayList<>();
-        if (mediaAllowed) {
-            try {
-                readMedia(resolver, tracks, paths, cancel);
-            } catch (SecurityException | IllegalStateException e) {
-                errors.add("Couldn't read device audio: " + e.getMessage());
-            }
+        try {
+            readMedia(resolver, tracks, paths, mediaAllowed, cancel);
+        } catch (SecurityException | IllegalStateException e) {
+            errors.add("Couldn't read device audio: " + e.getMessage());
         }
         if (tree != null) {
             try {
@@ -48,10 +46,13 @@ final class Library {
         return new Scan(tracks, byUri, android.text.TextUtils.join("\n", errors));
     }
 
-    private static void readMedia(ContentResolver r, List<Track> out, Map<String,Track> paths, CancellationSignal cancel) {
+    private static void readMedia(ContentResolver r, List<Track> out, Map<String,Track> paths,
+                                  boolean all, CancellationSignal cancel) {
         String[] cols = {Media._ID, Media.VOLUME_NAME, Media.DISPLAY_NAME, Media.TITLE, Media.ARTIST,
                 Media.ALBUM, Media.DURATION, Media.RELATIVE_PATH};
-        try (Cursor c = r.query(Media.EXTERNAL_CONTENT_URI, cols, Media.IS_PENDING + "=0", null, null, cancel)) {
+        String selection = Media.IS_PENDING + "=0" + (all ? "" : " AND " + Media.RELATIVE_PATH + "=?");
+        try (Cursor c = r.query(Media.EXTERNAL_CONTENT_URI, cols, selection, all ? null : new String[]{AudioDownload.DIRECTORY},
+                null, cancel)) {
             if (c == null) throw new IllegalStateException("MediaStore is unavailable.");
             while (c.moveToNext()) {
                 cancel.throwIfCanceled();

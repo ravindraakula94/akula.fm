@@ -1,0 +1,19 @@
+The executables named libffmpeg.so and libffprobe.so are the FFmpeg command-line
+programs, built from FFmpeg 9.1 (https://ffmpeg.org/). This build enables GPL
+code and version 3: the programs as built are GPL version 3 or later. See
+FFmpeg/LICENSE.md, the accompanying license texts and FFmpeg/CREDITS.
+
+This software is based in part on the work of the Independent JPEG Group.
+No changes, additions or deletions were made by akula.fm to the FFmpeg sources.
+
+These programs use the LAME 3.100 MP3 encoding library by the LAME Project
+(https://lame.sourceforge.io/; www.mp3dev.org). The unmodified libmp3lame is
+statically linked; its command-line frontend and mpglib decoder are not used.
+See LAME/README, LAME/LICENSE and LAME/COPYING (GNU Library GPL version 2).
+
+NDK/ contains the Android NDK r28c notices, including compiler runtime, startup
+objects and system header notices. Android system libraries are provided by the
+device, not bundled here. The NDK notices cover more than the linked components.
+
+The source archives and build configuration are recorded in native/ffmpeg.tsv,
+native/build-ffmpeg.sh and its ffmpeg-* companions in the corresponding source.

@@ -5,12 +5,42 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.sqlite.SQLiteConstraintException;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.Test;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
 public class DataTest {
+    @Test public void embeddedRuntimeSelectsHighestQualityAudioOnlyStream() throws Exception {
+        Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Path work = Files.createTempDirectory(ctx.getCacheDir().toPath(), "formats-");
+        Path info = work.resolve("formats.json");
+        try {
+            String fixture = """
+                    {"id":"fixture","title":"Fixture","extractor":"generic","extractor_key":"Generic",
+                     "webpage_url":"https://example.invalid/video","formats":[
+                      {"format_id":"muxed","url":"https://example.invalid/video.mp4","ext":"mp4","vcodec":"h264","acodec":"aac","abr":320},
+                      {"format_id":"audio-low","url":"https://example.invalid/low.m4a","ext":"m4a","vcodec":"none","acodec":"aac","abr":64},
+                      {"format_id":"audio-high","url":"https://example.invalid/high.m4a","ext":"m4a","vcodec":"none","acodec":"aac","abr":192}]}
+                    """;
+            Files.write(info, fixture.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            List<String> request = new ArrayList<>(AudioDownload.audioOptions());
+            request.addAll(Arrays.asList("--simulate", "--print", "format_id", "--load-info-json", info.toString()));
+            assertEquals("audio-high", DownloaderRuntime.run(ctx, work.toFile(), request));
+        } finally { AudioDownload.clean(work); }
+    }
+    @Test public void audioImportsRequireHttpsAndRejectYouTubeAndEmbeddedCredentials() {
+        assertEquals("media.example.org", AudioDownload.link("https://media.example.org/clip.mp4").getHost());
+        for (String url : new String[]{"file:///music/song", "http://127.0.0.1/clip", "https://key@media.example.org/clip",
+                "https://music.youtube.com/watch?v=abc12345_-X", "https://youtu.be/abc12345_-X",
+                "https://r1.googlevideo.com/clip"}) {
+            try { AudioDownload.link(url); fail("Unexpectedly accepted " + url); }
+            catch (IllegalArgumentException expected) { assertNotNull(expected.getMessage()); }
+        }
+    }
     @Test public void playlistOrderAndMembershipSurviveReopen() {
         Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String file = "test-" + UUID.randomUUID() + ".db";

@@ -1,0 +1,3 @@
+# Preferred (pre-amalgamation) SQLite source and generator; paired with the compiled source via SQLITE_SOURCE_ID.
+# SQLite download metadata SHA3-256: 877c6f4996ce7adb368686bce21638de9e3d91534832ad3d9d119037d1bc22ad
+387e7f6cad4797b17848c07d453dc6606917bb356a6cfe5a3abafd38c240c71b	sqlite-src-3540100.zip	https://www.sqlite.org/2026/sqlite-src-3540100.zip

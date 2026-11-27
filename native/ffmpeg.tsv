@@ -1,0 +1,4 @@
+# FFmpeg release signature verified: FCF986EA15E6E293A5644F10B4322F04D67658D8
+1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433	ffmpeg-9.1.tar.xz	https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+# Upstream LAME 3.100 release tarball; hash also published in Debian's signed lame_3.100-6.dsc.
+ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e	lame-3.100.tar.gz	https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz

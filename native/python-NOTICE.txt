@@ -1,0 +1,20 @@
+Akula FM Android downloader interpreter
+
+CPython 3.13.18, OpenSSL 3.5.9 LTS, zlib 1.4, bzip2 1.0.8, XZ Utils
+5.8.4 (liblzma only), libffi 3.8.2, SQLite 3.54.1. Android NDK r28c,
+API 29. Perl 5.42.3 and the matching host Python are build tools only;
+neither host runtime, pip, nor third-party Python wheels are shipped.
+
+The command-line entry point registers its own frozen target sysconfig
+metadata before calling Py_BytesMain. The remaining standard-library
+sources are in the architecture-independent python.zip. Our build adjusts
+ctypes.pythonapi to find symbols in this executable instead of trying to
+load a separate libpython shared object. Available native
+extension modules and their third-party libraries are linked into the
+executable. TLS verification uses the CA bundle supplied by the app via
+SSL_CERT_FILE; no private certificate store is embedded.
+
+CPython's license and its incorporated-software notices are included
+alongside supplemental notices for bundled components. The NDK notices
+cover included startup and compiler support code; the Android system
+shared libraries themselves are not redistributed by this build.
