@@ -35,7 +35,7 @@ final class AudioDownload {
         String domain = host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
         for (String service : new String[]{"youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com"}) {
             if (domain.equals(service) || domain.endsWith("." + service))
-                throw new IllegalArgumentException("YouTube links can be opened or shared, not downloaded here.");
+                throw new IllegalArgumentException("Use a direct file offered by the creator, not a YouTube playback URL.");
         }
         return uri;
     }

@@ -8,6 +8,7 @@ import android.content.ContentValues;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
@@ -24,6 +25,9 @@ import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
 import androidx.media3.common.MediaItem;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.test.core.app.ActivityScenario;
@@ -131,7 +135,7 @@ public class DeviceTest {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             find(By.text("Discover")).click();
             find(By.clazz("android.widget.EditText")).setText(url);
-            find(By.text("Save audio from link")).click();
+            find(By.text("Search")).click();
             find(By.text(Pattern.compile("Save audio", Pattern.CASE_INSENSITIVE))).click();
             UiObject2 result = device.wait(Until.findObject(By.text(Pattern.compile("(Saved |Save failed:).*"))), 120000);
             assertNotNull("Import never reported its result", result);
@@ -272,16 +276,29 @@ public class DeviceTest {
     private boolean playing(MediaController c) {
         return c.getPlaybackState() != null && c.getPlaybackState().getState() == PlaybackState.STATE_PLAYING;
     }
-    @Test public void pastedVideoHandsCanonicalUrlToAnotherAppThroughSharesheet() {
+    @Test public void pastedVideoShowsOnlyOpenAndDownloadAndOpensCanonicalUrl() throws Exception {
+        AtomicReference<Uri> opened = new AtomicReference<>();
+        Instrumentation.ActivityMonitor browser = new Instrumentation.ActivityMonitor() {
+            @Override public Instrumentation.ActivityResult onStartActivity(Intent intent) {
+                if (!Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+                opened.set(intent.getData());
+                return new Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null);
+            }
+        };
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             find(By.text("Discover")).click();
+            assertFalse(device.hasObject(By.text("Open YouTube")));
             find(By.clazz("android.widget.EditText")).setText("https://youtu.be/abc12345_-X?si=example");
             find(By.text("Search")).click();
-            find(By.text("https://www.youtube.com/watch?v=abc12345_-X"));
-            find(By.text(Pattern.compile("Share link", Pattern.CASE_INSENSITIVE))).click();
-            find(By.text("Akula test receiver")).click();
-            find(By.text("text/plain\nhttps://www.youtube.com/watch?v=abc12345_-X"));
-            device.pressBack();
+            find(By.text("Download"));
+            assertFalse(device.hasObject(By.text("Share link")));
+            assertFalse(device.hasObject(By.text("Copy link")));
+            instr.addMonitor(browser);
+            try {
+                find(By.text("Open YouTube")).click();
+                await("YouTube did not open", () -> opened.get() != null);
+                assertEquals("https://www.youtube.com/watch?v=abc12345_-X", opened.get().toString());
+            } finally { instr.removeMonitor(browser); }
         }
     }
     @Test public void selectedDownloadFolderResolvesBeforeAndAfterMediaIndexing() throws Exception {
@@ -309,28 +326,104 @@ public class DeviceTest {
             find(By.text(Pattern.compile("Remove folder", Pattern.CASE_INSENSITIVE))).click();
         } finally { ctx.getContentResolver().delete(download, null, null); }
     }
-    @Test public void searchWithoutAKeyOpensTheEncodedYouTubeQuery() throws Exception {
-        Assume.assumeTrue(ctx.getSharedPreferences("discover", Context.MODE_PRIVATE).getString("apiKey", "").isEmpty());
-        AtomicReference<Uri> opened = new AtomicReference<>();
-        Instrumentation.ActivityMonitor browser = new Instrumentation.ActivityMonitor() {
-            @Override public Instrumentation.ActivityResult onStartActivity(Intent intent) {
-                if (!Intent.ACTION_VIEW.equals(intent.getAction())) return null;
-                opened.set(intent.getData());
-                return new Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null);
-            }
-        };
+    @Test public void keySetupIsVisibleOnceAndReappearsOnlyAfterRemoval() throws Exception {
+        SharedPreferences prefs = ctx.getSharedPreferences("discover", Context.MODE_PRIVATE);
+        Assume.assumeFalse("Never replace a configured API key", prefs.contains("apiKey"));
+        String testKey = "setup-test-" + UUID.randomUUID();
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             find(By.text("Discover")).click();
-            find(By.clazz("android.widget.EditText")).setText("piano & drums");
-            instr.addMonitor(browser);
+            find(By.text("Set up YouTube search"));
+            find(By.textContains("Enable YouTube Data API v3"));
+            find(By.text("Set up API key")).click();
+            find(By.text("Enable YouTube Data API v3"));
+            find(By.text("Open Google Cloud credentials"));
+            find(By.desc("YouTube API key input")).setText(testKey);
+            find(By.res("android", "button1")).click();
+            await("The dialog did not save the entered key", () -> testKey.equals(prefs.getString("apiKey", "")));
+            find(By.desc("Manage YouTube API key"));
+            activity.recreate();
+            find(By.desc("Manage YouTube API key"));
+            assertFalse(device.hasObject(By.text("Set up YouTube search")));
+            find(By.desc("Manage YouTube API key")).click();
+            find(By.res("android", "button3")).click();
+            find(By.text("Set up YouTube search"));
+            assertFalse(prefs.contains("apiKey"));
+        } finally {
+            if (testKey.equals(prefs.getString("apiKey", ""))) prefs.edit().remove("apiKey").commit();
+        }
+    }
+    @Test public void searchRowDisplaysThumbnailAndDownloadsTheSelectedCreatorsFile() throws Exception {
+        Assume.assumeTrue("Opt in to the public network fixtures with authorizedMediaSmoke=true",
+                "true".equals(InstrumentationRegistry.getArguments().getString("authorizedMediaSmoke")));
+        String prefsName = "search-test-" + UUID.randomUUID();
+        SharedPreferences prefs = ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE);
+        prefs.edit().putString("apiKey", "test-key-never-sent").commit();
+        String clip = "https://raw.githubusercontent.com/mdn/interactive-examples/c5005c107a373b57110db39469c1627456bc0a0e/"
+                + "live-examples/media/cc0-videos/friday.mp4";
+        String id = "aqz-KE-bpKQ";
+        AtomicReference<String> lookup = new AtomicReference<>();
+        AtomicReference<DiscoverPage> screen = new AtomicReference<>();
+        AtomicReference<ListView> list = new AtomicReference<>();
+        Uri saved = null;
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             try {
+                activity.onActivity(a -> {
+                    Ui ui = new Ui(a); LinearLayout container = ui.col();
+                    YouTube api = new YouTube(a) {
+                        @Override String get(Uri endpoint, String key) throws java.io.IOException {
+                            if (endpoint.getPath().endsWith("/search") && "piano & drums".equals(endpoint.getQueryParameter("q"))
+                                    && endpoint.getQueryParameter("fields").contains("thumbnails")) {
+                                return "{\"items\":[{\"id\":{\"videoId\":\"" + id + "\"},\"snippet\":{\"title\":\"Fixture result\","
+                                        + "\"channelTitle\":\"Fixture channel\",\"thumbnails\":{\"medium\":{\"url\":"
+                                        + "\"https://i.ytimg.com/vi/" + id + "/mqdefault.jpg\"}}}},"
+                                        + "{\"id\":{\"videoId\":\"abc12345_-X\"},\"snippet\":{\"title\":\"No file result\","
+                                        + "\"channelTitle\":\"Fixture channel\"}}]}";
+                            }
+                            if (endpoint.getPath().endsWith("/videos")) {
+                                lookup.set(endpoint.getQueryParameter("id"));
+                                if ("abc12345_-X".equals(lookup.get()))
+                                    return "{\"items\":[{\"id\":\"abc12345_-X\",\"snippet\":{\"description\":\"Credits only\"}}]}";
+                                return "{\"items\":[{\"id\":\"" + id + "\",\"snippet\":{\"description\":\"Download: " + clip + "\"}}]}";
+                            }
+                            throw new java.io.IOException("Unexpected test lookup.");
+                        }
+                    };
+                    DiscoverPage page = new DiscoverPage(a, ui, api, prefs);
+                    screen.set(page); page.build(container, ""); a.setContentView(container);
+                    list.set((ListView) container.getChildAt(container.getChildCount() - 1));
+                });
+                find(By.clazz("android.widget.EditText")).setText("piano & drums");
                 find(By.text("Search")).click();
-                await("YouTube search did not open", () -> opened.get() != null);
-                assertEquals("https", opened.get().getScheme());
-                assertEquals("www.youtube.com", opened.get().getHost());
-                assertEquals("/results", opened.get().getPath());
-                assertEquals("piano & drums", opened.get().getQueryParameter("search_query"));
-            } finally { instr.removeMonitor(browser); }
+                find(By.text("Fixture result"));
+                await("Returned thumbnail was not decoded and bound to the row", () -> onMain(() -> {
+                    LinearLayout row = (LinearLayout) list.get().getChildAt(0);
+                    return row != null && ((ImageView) row.getChildAt(0)).getScaleType() == ImageView.ScaleType.CENTER_CROP;
+                }));
+                find(By.text("No file result")).click();
+                find(By.text("Download")).click();
+                find(By.textStartsWith("Download unavailable:"));
+                assertEquals("abc12345_-X", lookup.get());
+                find(By.clazz("android.widget.EditText")).setText("a different search");
+                find(By.text("Fixture result")).click();
+                find(By.text("Open YouTube"));
+                find(By.text("Download")).click();
+                UiObject2 result = device.wait(Until.findObject(By.text(Pattern.compile("(Saved |Save failed:).*"))), 120000);
+                assertNotNull("File download did not finish", result);
+                assertEquals(id, lookup.get());
+                String status = result.getText();
+                assertTrue(status, status.startsWith("Saved ") && status.endsWith(" to Music/akula.fm"));
+                String name = status.substring(6, status.length() - " to Music/akula.fm".length());
+                Uri media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                try (Cursor c = ctx.getContentResolver().query(media, new String[]{"_id", "_size"},
+                        "relative_path=? AND _display_name=?", new String[]{AudioDownload.DIRECTORY, name}, null)) {
+                    assertNotNull(c); assertTrue(c.moveToFirst());
+                    saved = ContentUris.withAppendedId(media, c.getLong(0));
+                    assertTrue(c.getLong(1) > 0);
+                }
+            } finally { activity.onActivity(a -> { if (screen.get() != null) screen.get().close(); }); }
+        } finally {
+            ctx.deleteSharedPreferences(prefsName);
+            if (saved != null) ctx.getContentResolver().delete(saved, null, null);
         }
     }
     private MediaController notificationController() {

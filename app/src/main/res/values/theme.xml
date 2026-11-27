@@ -2,6 +2,15 @@
     <string name="app_name" translatable="false">akula.fm</string>
     <string name="group_back">&#x2039;  %1$s</string>
     <string name="playback_position">%1$s / %2$s</string>
+    <string name="discover_channel">%1$s  /  YouTube</string>
+    <string name="discover_setup_steps">1. Select your app’s project in Google Cloud.\n2. Enable YouTube Data API v3 and create a restricted API key under APIs &amp; Services → Credentials.\n3. Paste the key here once to search.</string>
+    <string name="discover_searching">Searching YouTube…</string>
+    <string name="discover_ready">Search music videos. Tap a result to open YouTube or find the creator’s download.</string>
+    <string name="discover_direct_hint">You can also paste a video link or save a direct media file without a key.</string>
+    <string name="discover_downloading">Downloading and extracting audio…</string>
+    <string name="discover_finding_download">Checking the video description for a creator-provided download…</string>
+    <string name="discover_key_needed">Set up YouTube search once to check this video for a creator-provided download.</string>
+    <string name="discover_no_download">Download unavailable: the creator did not list a separate downloadable file. The YouTube playback stream is not a download source.</string>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">#101718</item>

@@ -1,22 +1,45 @@
 # akula.fm
 
-**Release status:** v0.2.0 uses source-built Android Python and FFmpeg, with
-matching sources and notices. Building `assembleRelease` produces an unsigned
-APK; it does not publish an update to the `v0.1.0` preview.
+Building `assembleRelease` produces an unsigned APK; it does not publish
+a GitHub release. The source-built Android Python and FFmpeg runtime ships
+with its matching sources and notices.
 
 A local Android music player. Build the [native downloader](./native/README.md)
 first (`bash native/build.sh` on an x86-64 Linux host or in WSL2). Then build
 the APK with JDK 17, the Android 36 SDK, Python 3.11+ and the included Gradle
 wrapper (`.\gradlew.bat :app:assembleDebug` on Windows). Gradle checks the
 native payloads against the reviewed build lock before packaging.
-In **Discover**, paste a direct HTTPS media link you have permission to
-download, tap **Save audio from link**, then confirm. The app uses its own
-pinned yt-dlp/FFmpeg runtime, not an installed copy of Seal. It tries the
-best audio-only stream first; if only a combined video is available it
-extracts the audio, keeping the source codec when possible. Finished tracks
-appear in `Music/akula.fm` and in Library. Downloads require a readable
-audio track, storage space and a working connection; keep the activity open
-until the save finishes. YouTube links and API results remain open/share only.
+
+The v0.3.0 test APK is **akula.fm Preview** (`fm.akula.player.preview`). It
+installs beside the stable player without replacing it or clearing its
+playlists. The two apps have separate settings, so set up the preview's key
+once and use the package name and signing SHA-1 displayed in that app.
+
+### Discover
+
+On first use, select **Set up API key**. For the app's Google Cloud project,
+enable **YouTube Data API v3**, then open **APIs & Services → Credentials**
+and create an API key. Restrict it to **YouTube Data API v3** and **Android
+apps**, using the package name and SHA-1 shown for your installed build.
+Paste and save the key once. It stays on this device; existing keys
+survive updates. Use Discover's settings menu to replace or remove it.
+
+Search for music videos. Each result shows its thumbnail, title, and channel.
+Tap a result or paste a YouTube video link for two actions: **Open YouTube**
+or **Download**. Download checks that specific video's full description for
+a creator-offered external file, such as `Download: https://media.example/track.m4a`.
+If present, the embedded downloader saves its best available audio immediately:
+no other app, format picker, or extra confirmation. If no such file is
+listed, the app reports it as unavailable without prompting for more input.
+It does **not** extract the YouTube-hosted playback stream. The
+[YouTube API policies](https://developers.google.com/youtube/terms/developer-policies)
+restrict downloading and separating audio from those streams.
+
+You can also paste a direct HTTPS media link you have permission to download
+and tap **Search**; this works without an API key. The local yt-dlp/FFmpeg
+runtime extracts audio when needed and preserves the codec when possible.
+Tracks appear in `Music/akula.fm` and in Library. Keep the activity open
+until saving finishes.
 
 The opt-in Android device test downloads MDN's [CC0 video fixture](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4)
 over HTTPS, checks that only the original AAC track was saved, plays it, and

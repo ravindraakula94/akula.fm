@@ -2,7 +2,6 @@ package fm.akula.player;
 
 import static org.junit.Assert.*;
 import android.content.Context;
-import android.content.Intent;
 import android.database.sqlite.SQLiteConstraintException;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.nio.file.Files;
@@ -61,20 +60,30 @@ public class DataTest {
             }
         } finally { ctx.deleteDatabase(file); }
     }
-    @Test public void discoverySharesCanonicalLinksNotTrackingParametersOrOtherHosts() throws Exception {
-        List<YouTube.Video> rows = YouTube.parse("{\"items\":[{\"id\":{\"videoId\":\"abc12345_-X\"},"
-                + "\"snippet\":{\"title\":\"A &amp; B\",\"channelTitle\":\"Studio\"}}]}");
+    @Test public void discoveryUsesReturnedThumbnailsAndCanonicalVideoUrls() throws Exception {
+        String item = "{\"id\":{\"videoId\":\"abc12345_-X\"},\"snippet\":{\"title\":\"A &amp; B\","
+                + "\"channelTitle\":\"Studio\",\"thumbnails\":{\"medium\":{\"url\":\"%s\"},"
+                + "\"default\":{\"url\":\"https://i.ytimg.com/default.jpg\"}}}}";
+        List<YouTube.Video> rows = YouTube.parse("{\"items\":[" + String.format(item, "https://i.ytimg.com/medium.jpg")
+                + "," + String.format(item, "https://i.ytimg.com.other.example/untrusted.jpg") + "]}");
         assertEquals("A & B", rows.get(0).title());
+        assertEquals("https://i.ytimg.com/medium.jpg", rows.get(0).thumbnail());
+        assertEquals("https://i.ytimg.com/default.jpg", rows.get(1).thumbnail());
         YouTube.Video pasted = YouTube.fromLink("https://youtu.be/abc12345_-X?si=example");
         assertNotNull(pasted);
-        Intent share = YouTube.share(rows.get(0));
-        assertEquals(Intent.ACTION_SEND, share.getAction());
-        assertEquals("text/plain", share.getType());
-        assertEquals("https://www.youtube.com/watch?v=abc12345_-X", share.getStringExtra(Intent.EXTRA_TEXT));
-        assertEquals(share.getStringExtra(Intent.EXTRA_TEXT), pasted.url());
+        assertEquals("https://www.youtube.com/watch?v=abc12345_-X", rows.get(0).url());
+        assertEquals(rows.get(0).url(), pasted.url());
         assertNull(YouTube.fromLink("https://youtube.com.example/watch?v=abc12345_-X"));
+        assertNull(YouTube.fromLink("https://user@youtube.com/watch?v=abc12345_-X"));
         assertNull(YouTube.fromLink("https://youtube.com/watch?v=invalid"));
-        assertEquals("a & b", YouTube.searchPage("a & b").getQueryParameter("search_query"));
         assertTrue(YouTube.errorMessage(403, "{\"reason\":\"quotaExceeded\"}").contains("quota"));
+    }
+    @Test public void downloadSourceMustBeExplicitlyOfferedAndNotAPlaybackStream() {
+        String desc = "Socials: https://other.example/\nDownload: https://r1.googlevideo.com/playback\n"
+                + "Download the track: https://music.example/approved.m4a?token=public";
+        assertEquals("https://music.example/approved.m4a?token=public", YouTube.creatorFile(desc).toString());
+        assertNull(YouTube.creatorFile("Watch https://youtu.be/abc12345_-X and visit https://other.example/"));
+        assertNull(YouTube.creatorFile("Download: https://youtu.be/abc12345_-X"));
+        assertNull(YouTube.creatorFile("Download: https://example.org/social"));
     }
 }
