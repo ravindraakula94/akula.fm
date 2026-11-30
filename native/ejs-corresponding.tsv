@@ -1,0 +1,7 @@
+# Preferred TypeScript/JS, actual Rollup inputs, and Meriyah's identifier-table data.
+d5fa1639f63b5c4af8d932495f60689d5370f1a095782c944f7f62a303eb104e	yt_dlp_ejs-0.8.0.tar.gz	https://files.pythonhosted.org/packages/d3/e6/cceb9530e8f4e5940f6f7822d90e9d94f1b85343329a16baaf47bbbb3de1/yt_dlp_ejs-0.8.0.tar.gz
+addecf994d152cfdfbe0acf492ce9a51aa16220ace76a5538de17d1cee46b2d1	meriyah-6.1.4-source.tar.gz	https://codeload.github.com/meriyah/meriyah/tar.gz/abbbfe0c4e4d52649716028a4416bd0fe6644e57
+c0f105d9fb01bb48c76ea6ee382e6099277b95e3f351fb99b67ddfb79d6088b8	meriyah-6.1.4.tgz	https://registry.npmjs.org/meriyah/-/meriyah-6.1.4.tgz
+cc907fe097a83c529235823820c787b1112d77c6ff216cae5fe17b14e5524fd5	astring-1.9.0-source.tar.gz	https://codeload.github.com/davidbonnet/astring/tar.gz/96dfb2b347fc7e4f359b26579198097b9f0b1256
+422cca9707aca293e85eb54fdbbc5a0a167ad415236a325ff342e720e67afb49	astring-1.9.0.tgz	https://registry.npmjs.org/astring/-/astring-1.9.0.tgz
+39d35161f2954497f69e08bdb9e701493f476a3d30222de20028feda36c1dabd	DerivedCoreProperties-16.0.0.txt	https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt

@@ -1,0 +1,5 @@
+# Bellard QuickJS and the original inputs to its generated Unicode table.
+b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a	quickjs-2026-06-04.tar.xz	https://bellard.org/quickjs/quickjs-2026-06-04.tar.xz
+2066d1909b2ea93916ce092da1c0ee4808ea3ef8407c94b4f14f5b7eb263d28e	UCD-17.0.0.zip	https://www.unicode.org/Public/17.0.0/ucd/UCD.zip
+12cc8267dc33cbd11ed32bcf6fc5dc2ad9c7a77bae1bdfba2f41b1b9b3ead8dd	emoji-sequences-17.0.0.txt	https://www.unicode.org/Public/17.0.0/emoji/emoji-sequences.txt
+5b25441daed2322b068c5e70cda522946a4f0274df864445a1965a92e5fc5cad	emoji-zwj-sequences-17.0.0.txt	https://www.unicode.org/Public/17.0.0/emoji/emoji-zwj-sequences.txt

@@ -25,6 +25,10 @@ import java.util.Locale;
 final class AudioDownload {
     static final String DIRECTORY = Environment.DIRECTORY_MUSIC + "/akula.fm/";
 
+    interface Engine {
+        void run(Context app, File work, List<String> request) throws IOException, InterruptedException;
+    }
+
     static URI link(String input) {
         URI uri;
         try { uri = new URI(input.trim()); }
@@ -32,23 +36,26 @@ final class AudioDownload {
         String host = uri.getHost();
         if (host == null || uri.getUserInfo() != null || !"https".equalsIgnoreCase(uri.getScheme()))
             throw new IllegalArgumentException("Enter an HTTPS media link without embedded credentials.");
+        YouTube.Video video = YouTube.fromLink(uri.toASCIIString());
+        if (video != null) return URI.create(video.url());
         String domain = host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
-        for (String service : new String[]{"youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com"}) {
+        for (String service : new String[]{"youtube.com", "youtu.be", "youtube-nocookie.com"}) {
             if (domain.equals(service) || domain.endsWith("." + service))
-                throw new IllegalArgumentException("Use a direct file offered by the creator, not a YouTube playback URL.");
+                throw new IllegalArgumentException("Paste a link to one YouTube video, not a channel or playlist.");
         }
         return uri;
     }
 
-    static String save(Context context, URI link) throws IOException, InterruptedException {
+    static String save(Context context, URI link, Engine engine) throws IOException, InterruptedException {
         Context app = context.getApplicationContext();
         File work = Files.createTempDirectory(app.getCacheDir().toPath(), "audio-import-").toFile();
         try {
             List<String> request = new ArrayList<>(audioOptions());
-            request.addAll(Arrays.asList("--no-playlist", "--no-progress", "--use-extractors", "generic",
-                    "--socket-timeout", "20", "--extract-audio", "--audio-format", "best", "-o",
+            request.addAll(Arrays.asList("--no-playlist", "--no-progress", "--use-extractors", "youtube,generic", "--check-formats",
+                    "--socket-timeout", "20", "--retries", "3", "--fragment-retries", "3",
+                    "--extract-audio", "--audio-format", "best", "-o",
                     new File(work, "%(title).120B.%(ext)s").getAbsolutePath(), "--", link.toASCIIString()));
-            DownloaderRuntime.run(app, work, request);
+            engine.run(app, work, request);
             File[] files = work.listFiles(File::isFile);
             if (files == null || files.length != 1 || files[0].length() == 0)
                 throw new IOException("The link did not produce a single audio file.");
@@ -71,7 +78,7 @@ final class AudioDownload {
     }
 
     static List<String> audioOptions() {
-        return Arrays.asList("-f", "bestaudio/best", "-S", "abr,asr");
+        return Arrays.asList("-f", "bestaudio/best", "-S", "abr,asr", "--audio-quality", "0");
     }
 
     static void clean(Path work) throws IOException {

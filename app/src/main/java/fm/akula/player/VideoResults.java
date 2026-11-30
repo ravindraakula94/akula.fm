@@ -2,6 +2,7 @@ package fm.akula.player;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -61,7 +62,8 @@ final class VideoResults extends BaseAdapter {
             }));
         }
     }
-    private static Bitmap load(String url) throws IOException {
+    Bitmap cached(YouTube.Video video) { return cache.get(video.thumbnail()); }
+    static Bitmap load(String url) throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
         try {
             connection.setConnectTimeout(5000);
@@ -80,18 +82,9 @@ final class VideoResults extends BaseAdapter {
     @Override public YouTube.Video getItem(int index) { return rows.get(index); }
     @Override public long getItemId(int index) { return index; }
     @Override public View getView(int index, View recycled, ViewGroup parent) {
-        Row row = recycled == null ? new Row() : (Row) recycled;
+        Row row = recycled == null ? new Row(ui) : (Row) recycled;
         YouTube.Video video = getItem(index);
-        row.title.setText(video.title());
-        row.channel.setText(ui.ctx.getString(R.string.discover_channel, video.channel()));
-        Bitmap bitmap = video.thumbnail().isEmpty() ? null : cache.get(video.thumbnail());
-        if (bitmap == null) {
-            row.image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            row.image.setImageResource(android.R.drawable.ic_menu_gallery);
-        } else {
-            row.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            row.image.setImageBitmap(bitmap);
-        }
+        row.bind(video.title(), video.channel(), cached(video));
         return row;
     }
     void close() {
@@ -99,27 +92,38 @@ final class VideoResults extends BaseAdapter {
         images.shutdownNow();
         cache.evictAll();
     }
-    private final class Row extends LinearLayout {
+    static final class Row extends LinearLayout {
         final ImageView image;
         final TextView title, channel;
-        Row() {
+        private final Glyph placeholder;
+        Row(Ui ui) {
             super(ui.ctx);
             setGravity(android.view.Gravity.CENTER_VERTICAL);
-            ui.pad(this, 0, 5);
+            ui.pad(this, 1, 8);
             image = new ImageView(ui.ctx);
-            image.setBackgroundColor(Ui.PANEL);
+            image.setBackground(ui.shape(Ui.PANEL, 12)); image.setClipToOutline(true);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            addView(image, ui.dp(96), ui.dp(54));
+            placeholder = new Glyph(ui.dp(23), Glyph.Mark.PLAY, Ui.SOFT);
+            int width = Math.min(140, Math.max(88, ui.ctx.getResources().getConfiguration().screenWidthDp / 3));
+            addView(image, ui.dp(width), ui.dp(width * 9 / 16));
             LinearLayout text = ui.col();
-            ui.pad(text, 8, 0);
-            title = ui.text("", 16, Ui.INK);
+            ui.pad(text, 12, 0);
+            title = ui.text("", 17, Ui.INK);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             channel = ui.text("", 13, Ui.SOFT);
             ui.singleLine(channel);
             text.addView(title);
+            ui.gap(text, 3);
             text.addView(channel);
             ui.grow(this, text);
+            addView(ui.marker(Glyph.Mark.FORWARD, 15, Ui.SOFT), ui.dp(20), ui.dp(32));
+        }
+        void bind(String name, String by, Bitmap bitmap) {
+            title.setText(name); channel.setText(by);
+            image.setScaleType(bitmap == null ? ImageView.ScaleType.CENTER : ImageView.ScaleType.CENTER_CROP);
+            if (bitmap == null) image.setImageDrawable(placeholder); else image.setImageBitmap(bitmap);
         }
     }
 }

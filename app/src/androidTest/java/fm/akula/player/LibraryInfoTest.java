@@ -1,0 +1,150 @@
+package fm.akula.player;
+
+import static org.junit.Assert.*;
+import android.content.Context;
+import android.net.Uri;
+import android.os.CancellationSignal;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public class LibraryInfoTest {
+    private static Context context() { return InstrumentationRegistry.getInstrumentation().getTargetContext(); }
+
+    @Test public void browsesCompilationsAndSeparateCreditsWithoutInventingArtistsOrAlbums() {
+        List<Track> tracks = new ArrayList<>();
+        Map<String,Library.Info> credits = new HashMap<>();
+        add(tracks, credits, "Earth, Wind & Fire; Guest  Voice; guest\u00a0voice", " Night   Light ", "Various Artists", false);
+        add(tracks, credits, "Guest Voice feat. Sol", "night light", "", true);
+        add(tracks, credits, "Sol", "Night Light", "Sol", false);
+        add(tracks, credits, "<UNKNOWN>", "Folder audio", "Album Artist Only", false);
+        add(tracks, credits, "  Unknown artist ", "Unknown album", "", false);
+        Library.Scan scan = new Library.Scan(tracks, Collections.emptyMap(), "", credits);
+        List<Library.Group> artists = Library.groups(scan, true), albums = Library.groups(scan, false);
+        assertEquals(3, artists.size());
+        assertEquals("Earth, Wind & Fire", artists.get(0).name());
+        assertEquals(Collections.singletonList(tracks.get(0)), artists.get(0).tracks());
+        assertEquals("Guest Voice", artists.get(1).name());
+        assertEquals(Arrays.asList(tracks.get(0), tracks.get(1)), artists.get(1).tracks());
+        assertEquals("Sol", artists.get(2).name());
+        assertEquals(Arrays.asList(tracks.get(1), tracks.get(2)), artists.get(2).tracks());
+        assertEquals(2, albums.size());
+        assertEquals("Sol", albums.get(0).credit());
+        assertEquals(Collections.singletonList(tracks.get(2)), albums.get(0).tracks());
+        assertEquals("Various Artists", albums.get(1).credit());
+        assertEquals(Arrays.asList(tracks.get(0), tracks.get(1)), albums.get(1).tracks());
+        assertNotEquals(albums.get(0).key(), albums.get(1).key());
+    }
+
+    private static void add(List<Track> tracks, Map<String,Library.Info> credits, String artist, String album,
+                            String owner, boolean compilation) {
+        Uri uri = Uri.parse("content://library.fixture/" + tracks.size());
+        Track t = new Track(uri, "Track " + tracks.size(), artist, album, 1000);
+        tracks.add(t);
+        credits.put(uri.toString(), Library.local(Library.defaultSource(t), artist, owner, compilation));
+    }
+
+    @Test public void usesEmbeddedTagsAndRejectsAnUntaggedMediaStoreFolderAlbum() throws Exception {
+        File file = new File(context().getFilesDir(), "library-fixture-" + UUID.randomUUID() + ".mp3");
+        try {
+            writeTaggedAudio(file);
+            Uri uri = Uri.fromFile(file);
+            Library.Tags tags = Library.embedded(context().getContentResolver(), uri,
+                    new Library.Source(uri.toString(), file.length(), 0, ""), new CancellationSignal());
+            assertEquals("Embedded title", tags.title());
+            assertEquals("Guest artist", tags.artist());
+            assertEquals("Tag Folder", tags.album());
+            assertEquals("Release artist", tags.albumArtist());
+            assertTrue(tags.duration() > 0);
+            Library.Tags guessed = new Library.Tags("filename", "<unknown>", "Tag Folder", "", false, 0);
+            boolean folderAlbum = Library.folderAlbum("Music/tag  folder/", guessed.album());
+            assertTrue(folderAlbum);
+            assertEquals("Tag Folder", Library.merge(guessed, tags, folderAlbum).album());
+            assertEquals("", Library.merge(guessed, new Library.Tags("", "", "", "", false, 0), folderAlbum).album());
+        } finally { if (file.exists()) assertTrue(file.delete()); }
+    }
+
+    private static void writeTaggedAudio(File file) throws IOException {
+        ByteArrayOutputStream frames = new ByteArrayOutputStream();
+        DataOutputStream tags = new DataOutputStream(frames);
+        String[][] fields = {{"TIT2","Embedded title"}, {"TPE1","Guest artist"}, {"TALB","Tag Folder"}, {"TPE2","Release artist"}};
+        for (String[] field : fields) {
+            byte[] value = field[1].getBytes(StandardCharsets.ISO_8859_1);
+            tags.writeBytes(field[0]); tags.writeInt(value.length + 1); tags.writeShort(0);
+            tags.writeByte(0); tags.write(value);
+        }
+        try (DataInputStream sample = new DataInputStream(InstrumentationRegistry.getInstrumentation().getContext()
+                .getAssets().open("audio/pulse.mp3")); DataOutputStream out = new DataOutputStream(new FileOutputStream(file))) {
+            byte[] header = new byte[10]; sample.readFully(header);
+            assertEquals("ID3", new String(header, 0, 3, StandardCharsets.US_ASCII));
+            int oldSize = 0;
+            for (int i = 6; i < 10; i++) oldSize = (oldSize << 7) | (header[i] & 127);
+            sample.readFully(new byte[oldSize]);
+            out.writeBytes("ID3"); out.writeByte(3); out.writeShort(0);
+            for (int shift = 21; shift >= 0; shift -= 7) out.writeByte((frames.size() >>> shift) & 127);
+            frames.writeTo(out);
+            byte[] buffer = new byte[4096]; int n;
+            while ((n = sample.read(buffer)) != -1) out.write(buffer, 0, n);
+        }
+    }
+
+    @Test public void correctionSurvivesIndexingPreservesAliasesAndRejectsReplacement() throws Exception {
+        String file = "file:test-volume:" + UUID.randomUUID();
+        Uri doc = Uri.parse("content://com.android.externalstorage.documents/document/fixture");
+        Uri media = Uri.parse("content://media/external_primary/audio/media/999");
+        Track before = new Track(doc, "uncertain.mp3", "", "", 45_000);
+        Track indexed = new Track(media, "uncertain", "", "", 45_000);
+        Library.Scan unindexed = single(before, file, 1000, "120000", doc);
+        Library.Scan indexedScan = single(indexed, file, 1000, "7:1:2", doc);
+        TrackCredits store = new TrackCredits(context());
+        String id = "ad0efba7-4e8d-4ec3-9204-4137aac78760", group = "12c75ad3-1769-4c80-b751-f80f52cc7ba6";
+        try {
+            Track source = store.apply(unindexed).tracks().get(0);
+            store.save(source, new MusicBrainz.Match(id, "Verified", "Artist A & Band, Inc.", Arrays.asList("Artist A","Band, Inc."),
+                    "The Album", "Various Artists", group, 46_000));
+            TrackCredits reopened = new TrackCredits(context());
+            Library.Scan corrected = reopened.apply(indexedScan);
+            assertEquals(1, corrected.tracks().size());
+            Track shown = corrected.tracks().get(0);
+            assertSame(shown, corrected.byUri().get(media.toString()));
+            assertSame(shown, corrected.byUri().get(doc.toString()));
+            assertEquals(media.toString(), shown.item().mediaId);
+            assertEquals(45_000, shown.duration());
+            assertEquals("Verified", shown.title());
+            assertEquals("uncertain", indexed.title());
+            assertEquals(id, reopened.recordingId(shown));
+            assertEquals("Artist A", Library.groups(corrected, true).get(0).name());
+            assertEquals("Band, Inc.", Library.groups(corrected, true).get(1).name());
+            assertEquals("Various Artists", Library.groups(corrected, false).get(0).credit());
+            assertEquals(group, corrected.info(shown).releaseGroupId());
+            Library.Scan replaced = reopened.apply(single(indexed, file, 1001, "7:1:3", doc));
+            assertEquals("uncertain", replaced.tracks().get(0).title());
+            assertEquals("", reopened.recordingId(replaced.tracks().get(0)));
+            try { reopened.clear(shown); fail("A stale selection should not clear the new file's choice"); }
+            catch (IOException expected) { assertNotNull(expected.getMessage()); }
+            reopened.clear(reopened.apply(indexedScan).tracks().get(0));
+            assertEquals("uncertain", new TrackCredits(context()).apply(indexedScan).tracks().get(0).title());
+        } finally { context().getSharedPreferences("track_credits_v1", Context.MODE_PRIVATE).edit().remove(file).commit(); }
+    }
+
+    private static Library.Scan single(Track track, String key, long bytes, String revision, Uri alias) {
+        Map<String,Track> byUri = new HashMap<>();
+        byUri.put(track.uri().toString(), track);
+        byUri.put(alias.toString(), track);
+        Library.Info info = Library.local(new Library.Source(key, bytes, 120, revision), track.artist(), "", false);
+        return new Library.Scan(Collections.singletonList(track), byUri, "", Collections.singletonMap(track.uri().toString(), info));
+    }
+}

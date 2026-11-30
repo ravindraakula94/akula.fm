@@ -31,11 +31,17 @@ public class DataTest {
             assertEquals("audio-high", DownloaderRuntime.run(ctx, work.toFile(), request));
         } finally { AudioDownload.clean(work); }
     }
-    @Test public void audioImportsRequireHttpsAndRejectYouTubeAndEmbeddedCredentials() {
+    @Test public void videoImportsResolveSingleWatchUrlsAndRetainSafeDirectLinks() {
         assertEquals("media.example.org", AudioDownload.link("https://media.example.org/clip.mp4").getHost());
+        String canonical = "https://www.youtube.com/watch?v=abc12345_-X";
+        for (String url : new String[]{canonical + "&list=not-the-whole-playlist",
+                "https://youtu.be/abc12345_-X?si=tracking", "https://music.youtube.com/watch?v=abc12345_-X",
+                "https://youtube.com/shorts/abc12345_-X", "https://www.youtube-nocookie.com/embed/abc12345_-X"}) {
+            assertEquals(canonical, AudioDownload.link(url).toString());
+        }
         for (String url : new String[]{"file:///music/song", "http://127.0.0.1/clip", "https://key@media.example.org/clip",
-                "https://music.youtube.com/watch?v=abc12345_-X", "https://youtu.be/abc12345_-X",
-                "https://r1.googlevideo.com/clip"}) {
+                "https://key@www.youtube.com/watch?v=abc12345_-X", "https://www.youtube.com/playlist?list=not-a-video",
+                "https://youtube.com/channel/music", "https://youtu.be/invalid"}) {
             try { AudioDownload.link(url); fail("Unexpectedly accepted " + url); }
             catch (IllegalArgumentException expected) { assertNotNull(expected.getMessage()); }
         }
@@ -77,13 +83,5 @@ public class DataTest {
         assertNull(YouTube.fromLink("https://user@youtube.com/watch?v=abc12345_-X"));
         assertNull(YouTube.fromLink("https://youtube.com/watch?v=invalid"));
         assertTrue(YouTube.errorMessage(403, "{\"reason\":\"quotaExceeded\"}").contains("quota"));
-    }
-    @Test public void downloadSourceMustBeExplicitlyOfferedAndNotAPlaybackStream() {
-        String desc = "Socials: https://other.example/\nDownload: https://r1.googlevideo.com/playback\n"
-                + "Download the track: https://music.example/approved.m4a?token=public";
-        assertEquals("https://music.example/approved.m4a?token=public", YouTube.creatorFile(desc).toString());
-        assertNull(YouTube.creatorFile("Watch https://youtu.be/abc12345_-X and visit https://other.example/"));
-        assertNull(YouTube.creatorFile("Download: https://youtu.be/abc12345_-X"));
-        assertNull(YouTube.creatorFile("Download: https://example.org/social"));
     }
 }

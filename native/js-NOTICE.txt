@@ -1,0 +1,19 @@
+The bundled external JavaScript is the stock yt-dlp EJS 0.8.0 core and full
+local library. The generator is public domain (Unlicense). The library
+includes Meriyah 6.1.4 (ISC) and astring 1.9.0 (MIT); their full notices
+are here and remain in the generated file. No npm package manager, remote
+script dependency, or additional runtime is needed.
+
+The Android qjs executable is built from Fabrice Bellard's QuickJS
+2026-06-04 (MIT); the license and source copyright notices are in ../quickjs/.
+Its REPL bytecode is built from the included repl.js.
+
+The identifier table in Meriyah uses the Unicode 16.0.0 character database;
+QuickJS uses Unicode 17.0.0 data and emoji sequences. See Unicode-16.txt,
+../quickjs/Unicode-17.txt and the UNICODE LICENSE V3 permission notice
+already distributed in ../ndk/NOTICE. Unicode data: Copyright Unicode, Inc.
+https://www.unicode.org/terms_of_use.html
+
+The native source distribution contains the upstream TypeScript/JavaScript
+projects, package lock, build scripts, the npm inputs used by the EJS
+bundler, Unicode source data, and the QuickJS source and generators.

@@ -33,7 +33,9 @@ final class DownloaderRuntime {
         File bin = new File(app.getApplicationInfo().nativeLibraryDir);
         List<String> command = new ArrayList<>(Arrays.asList(new File(bin, "libpython.so").getAbsolutePath(),
                 "-B", "-S", "-P", "-m", "yt_dlp", "--ignore-config", "--no-cache-dir", "--no-plugin-dirs",
-                "--no-js-runtimes", "--ffmpeg-location", new File(bin, "libffmpeg.so").getAbsolutePath()));
+                "--no-remote-components", "--no-js-runtimes", "--js-runtimes",
+                "quickjs:" + new File(bin, "libquickjs.so").getAbsolutePath(),
+                "--ffmpeg-location", new File(bin, "libffmpeg.so").getAbsolutePath()));
         command.addAll(options);
         File stdout = new File(data, "stdout"), stderr = new File(data, "stderr");
         ProcessBuilder builder = new ProcessBuilder(command).directory(data).redirectOutput(stdout).redirectError(stderr);
@@ -52,8 +54,11 @@ final class DownloaderRuntime {
         }
         if (exit != 0) {
             String detail = tail(stderr).trim().replaceAll("https?://\\S+", "[media URL]");
+            if (detail.contains("Sign in to confirm") || detail.contains("Private video")
+                    || detail.contains("only available to registered users"))
+                throw new IOException("YouTube requires sign-in or verification for this video. Nothing was saved.");
             if (detail.contains("Requested format is not available"))
-                throw new IOException("No downloadable audio track was available.");
+                throw new IOException("No accessible audio format was offered for this link.");
             throw new IOException("Downloader exited with code " + exit + (detail.isEmpty() ? "." : ": "
                     + detail.substring(detail.lastIndexOf('\n') + 1)));
         }

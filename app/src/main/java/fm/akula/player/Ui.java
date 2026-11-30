@@ -3,16 +3,27 @@ package fm.akula.player;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import androidx.core.widget.NestedScrollView;
 import java.util.List;
 
 final class Ui {
@@ -22,6 +33,50 @@ final class Ui {
     Ui(Activity ctx) { this.ctx = ctx; }
 
     int dp(int n) { return Math.round(n * ctx.getResources().getDisplayMetrics().density); }
+    boolean shortLandscape() {
+        Configuration c = ctx.getResources().getConfiguration();
+        return c.screenWidthDp > c.screenHeightDp && c.screenHeightDp <= 500;
+    }
+    boolean largeType() { return ctx.getResources().getConfiguration().fontScale >= 1.3f; }
+    GradientDrawable shape(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color); d.setCornerRadius(dp(radius));
+        return d;
+    }
+    RippleDrawable press(int color, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(0x4079e2b9), shape(color, radius), shape(0xffffffff, radius));
+    }
+    ImageView cover(int radius) {
+        ImageView v = new ImageView(ctx);
+        v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        v.setBackground(shape(PANEL, radius)); v.setClipToOutline(true);
+        v.setImageDrawable(new CoverTile());
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
+    }
+    ImageButton icon(Glyph.Mark mark, String label, int size, int ink, int fill, Runnable click) {
+        ImageButton b = new ImageButton(ctx);
+        b.setImageDrawable(new Glyph(dp(size), mark, ink));
+        b.setScaleType(ImageView.ScaleType.CENTER); b.setPadding(0, 0, 0, 0);
+        b.setMinimumWidth(dp(48)); b.setMinimumHeight(dp(48));
+        b.setBackground(press(fill, 40)); b.setContentDescription(label); b.setTooltipText(label);
+        b.setOnClickListener(v -> click.run());
+        return b;
+    }
+    void iconState(ImageButton b, Glyph.Mark mark, String label, int color, boolean enabled) {
+        ((Glyph)b.getDrawable()).set(mark, color);
+        if (!label.contentEquals(b.getContentDescription())) { b.setContentDescription(label); b.setTooltipText(label); }
+        b.setEnabled(enabled); b.setAlpha(enabled ? 1f : .38f);
+    }
+    void gap(LinearLayout col, int height) {
+        View v = new View(ctx); v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        col.addView(v, 1, dp(height));
+    }
+    TextView eyebrow(String value) {
+        TextView t = text(value, 12, MINT);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); t.setLetterSpacing(.10f);
+        return t;
+    }
     LinearLayout col() {
         LinearLayout v = new LinearLayout(ctx);
         v.setOrientation(LinearLayout.VERTICAL);
@@ -30,11 +85,27 @@ final class Ui {
     LinearLayout row() {
         LinearLayout v = new LinearLayout(ctx);
         v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setBaselineAligned(false);
         return v;
     }
     void pad(View v, int x, int y) { v.setPadding(dp(x), dp(y), dp(x), dp(y)); }
     void grow(LinearLayout row, View view) { row.addView(view, new LinearLayout.LayoutParams(0, WRAP, 1)); }
     void fill(LinearLayout col, View view) { col.addView(view, new LinearLayout.LayoutParams(MATCH, 0, 1)); }
+    View pageViewport(LinearLayout page) {
+        // Keep the list usable even when large type or the keyboard makes its header taller than the window.
+        for (int i = 0; i < page.getChildCount(); i++) {
+            View child = page.getChildAt(i);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) child.getLayoutParams();
+            if (lp.weight > 0 && lp.height == 0) {
+                lp.height = dp(120);
+                child.setNestedScrollingEnabled(true);
+            }
+        }
+        NestedScrollView viewport = new NestedScrollView(ctx);
+        viewport.setFillViewport(true);
+        viewport.addView(page, MATCH, WRAP);
+        return viewport;
+    }
     TextView text(String value, int sp, int color) {
         TextView v = new TextView(ctx);
         v.setText(value);
@@ -43,35 +114,97 @@ final class Ui {
         return v;
     }
     TextView heading(String value) {
-        TextView v = text(value, 26, INK);
+        TextView v = text(value, shortLandscape() ? 26 : 32, INK);
         v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        v.setLetterSpacing(-.025f);
+        v.setAccessibilityHeading(true);
         return v;
+    }
+    EditText field(String hint) {
+        EditText field = new EditText(ctx);
+        field.setSingleLine(); field.setHint(hint); field.setTextSize(16);
+        field.setTextColor(INK); field.setHintTextColor(SOFT);
+        GradientDrawable focus = shape(PANEL, 14); focus.setStroke(dp(1), MINT);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focus);
+        states.addState(new int[0], shape(PANEL, 14));
+        field.setBackground(states); field.setMinHeight(dp(48)); pad(field, 14, 8);
+        return field;
+    }
+    EditText searchField(String hint) {
+        EditText field = field(hint);
+        field.setCompoundDrawablesRelativeWithIntrinsicBounds(new Glyph(dp(19), Glyph.Mark.SEARCH, SOFT), null, null, null);
+        field.setCompoundDrawablePadding(dp(9));
+        return field;
+    }
+    Button pill(String label, boolean primary, Runnable action) {
+        Button b = button(label, action);
+        b.setBackgroundTintList(null); b.setStateListAnimator(null);
+        b.setTextColor(primary ? BG : MINT); b.setBackground(press(primary ? MINT : PANEL, 14));
+        pad(b, 14, 5);
+        return b;
+    }
+    Button segment(String label, Runnable action) {
+        Button b = button(label, action);
+        b.setBackgroundTintList(null); b.setStateListAnimator(null);
+        int[] selected = {android.R.attr.state_selected};
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(selected, press(MINT, 11)); bg.addState(new int[0], press(Color.TRANSPARENT, 11));
+        b.setBackground(bg);
+        b.setTextColor(new ColorStateList(new int[][]{selected, new int[0]}, new int[]{BG, SOFT}));
+        return b;
+    }
+    void status(TextView v, String message, boolean notice) {
+        v.setText(message);
+        pad(v, notice ? 15 : 3, notice ? 15 : 9);
+        v.setBackground(notice ? shape(PANEL, 14) : null);
     }
     Button button(String label, Runnable action) {
         Button b = new Button(ctx);
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(14);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
+        b.setMinWidth(dp(48));
+        b.setMinimumWidth(dp(48));
         b.setMinHeight(dp(48));
+        b.setMinimumHeight(dp(48));
         pad(b, 7, 2);
         b.setTextColor(INK);
         b.setBackgroundTintList(ColorStateList.valueOf(PANEL));
         b.setOnClickListener(v -> action.run());
         return b;
     }
-    void active(Button b, boolean on) {
-        b.setTextColor(on ? BG : INK);
-        b.setBackgroundTintList(ColorStateList.valueOf(on ? MINT : PANEL));
-        b.setSelected(on);
+    Button tab(String label, Glyph.Mark mark, int index, int count, Runnable action) {
+        Button b = segment(label, action);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setSingleLine(false);
+        b.setLetterSpacing(0); b.setIncludeFontPadding(false);
+        pad(b, 3, 4);
+        StateListDrawable symbol = new StateListDrawable();
+        symbol.addState(new int[]{android.R.attr.state_selected}, new Glyph(dp(20), mark, BG));
+        symbol.addState(new int[0], new Glyph(dp(20), mark, SOFT));
+        b.setCompoundDrawablesWithIntrinsicBounds(null, symbol, null, null);
+        b.setCompoundDrawablePadding(dp(2));
+        b.setContentDescription(label + ", tab " + (index + 1) + " of " + count);
+        return b;
+    }
+    static void readAfter(View view, View previous) {
+        if (previous.getId() == View.NO_ID) previous.setId(View.generateViewId());
+        view.setAccessibilityTraversalAfter(previous.getId());
     }
     void singleLine(TextView v) { v.setSingleLine(); v.setEllipsize(TextUtils.TruncateAt.END); }
+    static void updateText(TextView view, CharSequence value) {
+        if (!TextUtils.equals(view.getText(), value)) view.setText(value);
+    }
 
-    record Row(String title, String detail, Runnable tap, Runnable more) {}
+    record Row(String title, String detail, String duration, Glyph.Mark badge, Runnable tap, Runnable more) {}
     void rows(ListView list, List<Row> rows) {
         if (list.getAdapter() instanceof RowsAdapter adapter) adapter.replace(rows);
-        else list.setAdapter(new RowsAdapter(list, rows));
+        else {
+            list.setDivider(new InsetDrawable(new ColorDrawable(0xff293735), dp(43), 0, dp(4), 0));
+            list.setDividerHeight(dp(1));
+            list.setAdapter(new RowsAdapter(list, rows));
+        }
     }
     private final class RowsAdapter extends BaseAdapter {
         final ListView list;
@@ -81,7 +214,8 @@ final class Ui {
             boolean changed = next.size() != data.size();
             for (int i = 0; !changed && i < next.size(); i++) {
                 Row a = data.get(i), b = next.get(i);
-                changed = !a.title.equals(b.title) || !a.detail.equals(b.detail) || (a.more == null) != (b.more == null);
+                changed = !a.title.equals(b.title) || !a.detail.equals(b.detail) || !a.duration.equals(b.duration)
+                        || a.badge != b.badge || (a.more == null) != (b.more == null);
             }
             data = next;
             if (changed) notifyDataSetChanged();
@@ -100,32 +234,60 @@ final class Ui {
             RowView v = recycled == null ? new RowView(ctx) : (RowView) recycled;
             v.title.setText(item.title);
             v.detail.setText(item.detail);
+            v.duration.setText(item.duration);
+            v.duration.setVisibility(item.duration.isEmpty() ? View.GONE : View.VISIBLE);
+            v.number.setVisibility(item.badge == null ? View.VISIBLE : View.GONE);
+            v.badge.setVisibility(item.badge == null ? View.GONE : View.VISIBLE);
+            if (item.badge == null) v.number.setText(Integer.toString(pos + 1));
+            else ((Glyph)v.badge.getDrawable()).set(item.badge, MINT);
+            v.setContentDescription(item.title + ", " + item.detail + (item.duration.isEmpty() ? "" : ", " + item.duration));
             v.setOnClickListener(w -> dispatch(v, false));
             v.more.setVisibility(item.more == null ? View.GONE : View.VISIBLE);
+            v.arrow.setVisibility(item.more == null ? View.VISIBLE : View.GONE);
             v.more.setContentDescription("More options for " + item.title);
             v.more.setOnClickListener(w -> dispatch(v, true));
             return v;
         }
     }
     private final class RowView extends LinearLayout {
-        final TextView title, detail;
-        final Button more;
+        final TextView title, detail, number, duration;
+        final ImageView badge, arrow;
+        final ImageButton more;
         RowView(Context context) {
             super(context);
             setGravity(Gravity.CENTER_VERTICAL);
-            setMinimumHeight(dp(62));
+            setMinimumHeight(dp(64));
             setFocusable(true);
+            setScreenReaderFocusable(true);
+            setBackground(press(Color.TRANSPARENT, 12));
+            number = text("", 13, SOFT);
+            number.setGravity(Gravity.CENTER); number.setFontFeatureSettings("tnum");
+            number.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(number, dp(34), WRAP);
+            badge = marker(Glyph.Mark.ALBUM, 21, MINT); badge.setBackground(shape(PANEL, 10));
+            addView(badge, dp(36), dp(36));
             LinearLayout names = col();
-            pad(names, 4, 6);
+            pad(names, 9, 8);
             title = text("", 17, INK);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             detail = text("", 13, SOFT);
-            singleLine(title);
-            singleLine(detail);
+            title.setMaxLines(largeType() ? 2 : 1); title.setEllipsize(TextUtils.TruncateAt.END);
+            detail.setMaxLines(largeType() ? 2 : 1); detail.setEllipsize(TextUtils.TruncateAt.END);
             names.addView(title);
             names.addView(detail);
             grow(this, names);
-            more = button("\u22ef", () -> {});
-            addView(more, dp(48), WRAP);
+            duration = text("", 13, SOFT); duration.setFontFeatureSettings("tnum");
+            addView(duration);
+            more = icon(Glyph.Mark.MORE, "More options", 18, SOFT, Color.TRANSPARENT, () -> {});
+            addView(more, dp(48), dp(48));
+            arrow = marker(Glyph.Mark.FORWARD, 16, SOFT);
+            addView(arrow, dp(48), dp(48));
         }
+    }
+    ImageView marker(Glyph.Mark mark, int size, int color) {
+        ImageView v = new ImageView(ctx);
+        v.setImageDrawable(new Glyph(dp(size), mark, color)); v.setScaleType(ImageView.ScaleType.CENTER);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
     }
 }

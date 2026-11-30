@@ -48,6 +48,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -55,6 +56,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -86,6 +88,38 @@ public class DeviceTest {
         int n;
         while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
     }
+    private void runFixtureFfmpeg(File work, String... args) throws Exception {
+        File log = new File(work, "fixture.log");
+        List<String> command = new ArrayList<>(Arrays.asList(
+                new File(ctx.getApplicationInfo().nativeLibraryDir, "libffmpeg.so").getAbsolutePath(),
+                "-nostdin", "-loglevel", "error"));
+        command.addAll(Arrays.asList(args));
+        Process ffmpeg = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log).start();
+        try {
+            assertTrue("Timed out preparing media fixture", ffmpeg.waitFor(20, TimeUnit.SECONDS));
+            assertEquals(new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8), 0, ffmpeg.exitValue());
+        } finally { ffmpeg.destroy(); }
+    }
+    private static byte[] aacSamples(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        MediaExtractor stream = new MediaExtractor();
+        try {
+            stream.setDataSource(file.getAbsolutePath());
+            assertEquals(1, stream.getTrackCount());
+            assertEquals("audio/mp4a-latm", stream.getTrackFormat(0).getString(MediaFormat.KEY_MIME));
+            stream.selectTrack(0);
+            int packets = 0;
+            while (stream.getSampleSize() >= 0) {
+                ByteBuffer packet = ByteBuffer.allocate(Math.toIntExact(stream.getSampleSize()));
+                assertEquals(packet.capacity(), stream.readSampleData(packet, 0));
+                digest.update(packet.array());
+                packets++;
+                if (!stream.advance()) break;
+            }
+            assertTrue("No encoded AAC packets", packets > 0);
+            return digest.digest();
+        } finally { stream.release(); }
+    }
     @Test public void sourceBuiltToolsTranscodePcmWhenThereIsNoCopyMapping() throws Exception {
         File work = Files.createTempDirectory(ctx.getCacheDir().toPath(), "pcm-conversion-").toFile();
         try {
@@ -93,15 +127,8 @@ public class DeviceTest {
             try (InputStream in = instr.getContext().getAssets().open("audio/pulse.wav")) {
                 Files.copy(in, pcm.toPath());
             }
-            File container = new File(work, "pcm.mkv"), log = new File(work, "fixture.log");
-            File ffmpeg = new File(ctx.getApplicationInfo().nativeLibraryDir, "libffmpeg.so");
-            Process wrap = new ProcessBuilder(ffmpeg.getAbsolutePath(), "-nostdin", "-loglevel", "error",
-                    "-i", pcm.getAbsolutePath(), "-map", "0:a:0", "-c:a", "copy", container.getAbsolutePath())
-                    .redirectErrorStream(true).redirectOutput(log).start();
-            try {
-                assertTrue("Timed out creating PCM Matroska fixture", wrap.waitFor(20, TimeUnit.SECONDS));
-                assertEquals(new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8), 0, wrap.exitValue());
-            } finally { wrap.destroy(); }
+            File container = new File(work, "pcm.mkv");
+            runFixtureFfmpeg(work, "-i", pcm.getAbsolutePath(), "-map", "0:a:0", "-c:a", "copy", container.getAbsolutePath());
             JSONObject info = new JSONObject().put("id", "pcm").put("title", "pcm")
                     .put("extractor", "generic").put("extractor_key", "Generic")
                     .put("webpage_url", "https://example.invalid/pcm").put("url", Uri.fromFile(container).toString())
@@ -224,7 +251,7 @@ public class DeviceTest {
         Uri download = null;
         MediaController transport = null;
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
-            find(By.text("Refresh"));
+            find(By.desc("Refresh"));
             download = publishWave(title);
             find(By.desc("More options for " + title)).click();
             find(By.text("+ New playlist")).click();
@@ -238,15 +265,15 @@ public class DeviceTest {
             final MediaController control = transport;
             await("Playlist didn't start playing", () -> playing(control));
             find(By.desc("Now playing")).click();
-            UiObject2 shuffle = find(By.textStartsWith("Shuffle "));
-            String oldShuffle = shuffle.getText();
+            UiObject2 shuffle = find(By.descStartsWith("Shuffle "));
+            String oldShuffle = shuffle.getContentDescription();
             shuffle.click();
-            find(By.text(oldShuffle.equals("Shuffle off") ? "Shuffle on" : "Shuffle off"));
-            UiObject2 repeat = find(By.textStartsWith("Repeat "));
-            String oldRepeat = repeat.getText();
+            find(By.desc(oldShuffle.equals("Shuffle off") ? "Shuffle on" : "Shuffle off"));
+            UiObject2 repeat = find(By.descStartsWith("Repeat "));
+            String oldRepeat = repeat.getContentDescription();
             repeat.click();
-            find(By.text(oldRepeat.equals("Repeat off") ? "Repeat all" : oldRepeat.equals("Repeat all") ? "Repeat one" : "Repeat off"));
-            find(By.res("android", "button1")).click();
+            find(By.desc(oldRepeat.equals("Repeat off") ? "Repeat all" : oldRepeat.equals("Repeat all") ? "Repeat one" : "Repeat off"));
+            find(By.desc("Close now playing")).click();
             ctx.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             find(By.pkg("com.android.settings").depth(0));
             assertTrue("Playback paused behind Settings", playing(control));
@@ -307,7 +334,7 @@ public class DeviceTest {
         String title = "AkulaFolder" + UUID.randomUUID().toString().substring(0, 8);
         Uri download = publishWave(title);
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
-            find(By.text("Folders")).click();
+            find(By.desc("Folders")).click();
             find(By.res("android", "button1")).click();
             find(By.text("AkulaTest")).click();
             find(By.text(Pattern.compile("Use this folder", Pattern.CASE_INSENSITIVE))).click();
@@ -322,7 +349,7 @@ public class DeviceTest {
             assertEquals("", both.warning());
             assertEquals(1, both.tracks().stream().filter(t -> t.title().startsWith(title)).count());
             assertEquals("media", both.byUri().get(file.uri().toString()).uri().getAuthority());
-            find(By.text("Folders")).click();
+            find(By.desc("Folders")).click();
             find(By.text(Pattern.compile("Remove folder", Pattern.CASE_INSENSITIVE))).click();
         } finally { ctx.getContentResolver().delete(download, null, null); }
     }
@@ -352,43 +379,57 @@ public class DeviceTest {
             if (testKey.equals(prefs.getString("apiKey", ""))) prefs.edit().remove("apiKey").commit();
         }
     }
-    @Test public void searchRowDisplaysThumbnailAndDownloadsTheSelectedCreatorsFile() throws Exception {
-        Assume.assumeTrue("Opt in to the public network fixtures with authorizedMediaSmoke=true",
+    @Test public void searchResultDownloadsBestAudioFromItsWatchUrlInOneTap() throws Exception {
+        Assume.assumeTrue("Opt in to the public thumbnail fixture with authorizedMediaSmoke=true",
                 "true".equals(InstrumentationRegistry.getArguments().getString("authorizedMediaSmoke")));
         String prefsName = "search-test-" + UUID.randomUUID();
         SharedPreferences prefs = ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE);
         prefs.edit().putString("apiKey", "test-key-never-sent").commit();
-        String clip = "https://raw.githubusercontent.com/mdn/interactive-examples/c5005c107a373b57110db39469c1627456bc0a0e/"
-                + "live-examples/media/cc0-videos/friday.mp4";
-        String id = "aqz-KE-bpKQ";
-        AtomicReference<String> lookup = new AtomicReference<>();
+        String id = "AkulaTest_0";
+        String watch = "https://www.youtube.com/watch?v=" + id;
+        AtomicInteger apiCalls = new AtomicInteger(), downloads = new AtomicInteger();
+        File fixture = Files.createTempDirectory(ctx.getCacheDir().toPath(), "watch-formats-").toFile();
         AtomicReference<DiscoverPage> screen = new AtomicReference<>();
         AtomicReference<ListView> list = new AtomicReference<>();
         Uri saved = null;
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            File plugins = new File(fixture, "plugins");
+            File module = new File(plugins, "test/yt_dlp_plugins/extractor");
+            Files.createDirectories(module.toPath());
+            for (String asset : new String[]{"watch/replay.py", "audio/pulse.m4a"}) {
+                try (InputStream in = instr.getContext().getAssets().open(asset)) {
+                    Files.copy(in, new File(module, new File(asset).getName()).toPath());
+                }
+            }
+            File high = new File(module, "pulse.m4a"), low = new File(module, "low.m4a");
+            runFixtureFfmpeg(fixture, "-i", high.getAbsolutePath(), "-c:a", "aac", "-b:a", "48k", low.getAbsolutePath());
+            assertFalse(Arrays.equals(aacSamples(high), aacSamples(low)));
             try {
                 activity.onActivity(a -> {
                     Ui ui = new Ui(a); LinearLayout container = ui.col();
                     YouTube api = new YouTube(a) {
                         @Override String get(Uri endpoint, String key) throws java.io.IOException {
+                            apiCalls.incrementAndGet();
                             if (endpoint.getPath().endsWith("/search") && "piano & drums".equals(endpoint.getQueryParameter("q"))
                                     && endpoint.getQueryParameter("fields").contains("thumbnails")) {
                                 return "{\"items\":[{\"id\":{\"videoId\":\"" + id + "\"},\"snippet\":{\"title\":\"Fixture result\","
                                         + "\"channelTitle\":\"Fixture channel\",\"thumbnails\":{\"medium\":{\"url\":"
-                                        + "\"https://i.ytimg.com/vi/" + id + "/mqdefault.jpg\"}}}},"
-                                        + "{\"id\":{\"videoId\":\"abc12345_-X\"},\"snippet\":{\"title\":\"No file result\","
+                                        + "\"https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg\"}}}},"
+                                        + "{\"id\":{\"videoId\":\"abc12345_-X\"},\"snippet\":{\"title\":\"Another result\","
                                         + "\"channelTitle\":\"Fixture channel\"}}]}";
                             }
-                            if (endpoint.getPath().endsWith("/videos")) {
-                                lookup.set(endpoint.getQueryParameter("id"));
-                                if ("abc12345_-X".equals(lookup.get()))
-                                    return "{\"items\":[{\"id\":\"abc12345_-X\",\"snippet\":{\"description\":\"Credits only\"}}]}";
-                                return "{\"items\":[{\"id\":\"" + id + "\",\"snippet\":{\"description\":\"Download: " + clip + "\"}}]}";
-                            }
-                            throw new java.io.IOException("Unexpected test lookup.");
+                            throw new java.io.IOException("Download must not fetch a second API response.");
                         }
                     };
-                    DiscoverPage page = new DiscoverPage(a, ui, api, prefs);
+                    DiscoverPage page = new DiscoverPage(a, ui, api, prefs, (app, work, options) -> {
+                        downloads.incrementAndGet();
+                        if (!watch.equals(options.get(options.size() - 1)))
+                            throw new java.io.IOException("Did not receive the selected video's canonical URL.");
+                        // Replay only HTTP responses. The normal watch URL, extractor, format selection and save all run.
+                        List<String> replay = new ArrayList<>(Arrays.asList("--plugin-dirs", plugins.getAbsolutePath()));
+                        replay.addAll(options);
+                        DownloaderRuntime.run(app, work, replay);
+                    });
                     screen.set(page); page.build(container, ""); a.setContentView(container);
                     list.set((ListView) container.getChildAt(container.getChildCount() - 1));
                 });
@@ -399,17 +440,14 @@ public class DeviceTest {
                     LinearLayout row = (LinearLayout) list.get().getChildAt(0);
                     return row != null && ((ImageView) row.getChildAt(0)).getScaleType() == ImageView.ScaleType.CENTER_CROP;
                 }));
-                find(By.text("No file result")).click();
-                find(By.text("Download")).click();
-                find(By.textStartsWith("Download unavailable:"));
-                assertEquals("abc12345_-X", lookup.get());
                 find(By.clazz("android.widget.EditText")).setText("a different search");
                 find(By.text("Fixture result")).click();
                 find(By.text("Open YouTube"));
                 find(By.text("Download")).click();
                 UiObject2 result = device.wait(Until.findObject(By.text(Pattern.compile("(Saved |Save failed:).*"))), 120000);
                 assertNotNull("File download did not finish", result);
-                assertEquals(id, lookup.get());
+                assertEquals(1, apiCalls.get());
+                assertEquals(1, downloads.get());
                 String status = result.getText();
                 assertTrue(status, status.startsWith("Saved ") && status.endsWith(" to Music/akula.fm"));
                 String name = status.substring(6, status.length() - " to Music/akula.fm".length());
@@ -420,11 +458,56 @@ public class DeviceTest {
                     saved = ContentUris.withAppendedId(media, c.getLong(0));
                     assertTrue(c.getLong(1) > 0);
                 }
+                File actual = new File(fixture, "saved.m4a");
+                try (InputStream in = ctx.getContentResolver().openInputStream(saved)) {
+                    assertNotNull(in);
+                    Files.copy(in, actual.toPath());
+                }
+                assertArrayEquals("Expected the original encoded samples from the higher-quality stream",
+                        aacSamples(high), aacSamples(actual));
+                ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());
+                try { assertDecodes(player, saved, "selected watch-result audio"); }
+                finally { onMain(() -> { player.release(); return null; }); }
             } finally { activity.onActivity(a -> { if (screen.get() != null) screen.get().close(); }); }
         } finally {
             ctx.deleteSharedPreferences(prefsName);
             if (saved != null) ctx.getContentResolver().delete(saved, null, null);
+            AudioDownload.clean(fixture.toPath());
         }
+    }
+    @Test public void livePublicWatchLinkSavesPlayableAudioWithoutSearchKey() throws Exception {
+        Assume.assumeTrue("Opt in to a real Blender Foundation YouTube download with liveYoutubeSmoke=true",
+                "true".equals(InstrumentationRegistry.getArguments().getString("liveYoutubeSmoke")));
+        Uri saved = null;
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            find(By.text("Discover")).click();
+            find(By.clazz("android.widget.EditText")).setText("https://youtu.be/aqz-KE-bpKQ");
+            find(By.text("Search")).click();
+            find(By.text("Download")).click();
+            UiObject2 result = device.wait(Until.findObject(By.text(Pattern.compile("(?s)(Saved |Save failed:).*"))), 180000);
+            assertNotNull("Watch download did not finish", result);
+            String status = result.getText();
+            Log.i("AkulaDeviceTest", "Live Blender watch-link outcome: " + status);
+            Assume.assumeFalse("YouTube explicitly denied an unauthenticated download on this test network",
+                    status.equals("Save failed: YouTube requires sign-in or verification for this video. Nothing was saved."));
+            assertTrue(status, status.startsWith("Saved ") && status.endsWith(" to Music/akula.fm"));
+            String name = status.substring(6, status.length() - " to Music/akula.fm".length());
+            Uri media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            try (Cursor c = ctx.getContentResolver().query(media, new String[]{"_id", "_size"},
+                    "relative_path=? AND _display_name=?", new String[]{AudioDownload.DIRECTORY, name}, null)) {
+                assertNotNull(c); assertTrue(c.moveToFirst());
+                saved = ContentUris.withAppendedId(media, c.getLong(0)); assertTrue(c.getLong(1) > 0);
+            }
+            MediaExtractor tracks = new MediaExtractor();
+            try {
+                tracks.setDataSource(ctx, saved, null);
+                assertEquals(1, tracks.getTrackCount());
+                assertTrue(tracks.getTrackFormat(0).getString(MediaFormat.KEY_MIME).startsWith("audio/"));
+            } finally { tracks.release(); }
+            ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());
+            try { assertDecodes(player, saved, name); }
+            finally { onMain(() -> { player.release(); return null; }); }
+        } finally { if (saved != null) ctx.getContentResolver().delete(saved, null, null); }
     }
     private MediaController notificationController() {
         for (StatusBarNotification entry : ctx.getSystemService(NotificationManager.class).getActiveNotifications()) {

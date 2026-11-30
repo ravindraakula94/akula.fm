@@ -1,16 +1,36 @@
 package fm.akula.player;
 
-import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ComponentName;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.core.graphics.Insets;
+import androidx.core.view.AccessibilityDelegateCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import androidx.core.widget.NestedScrollView;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
@@ -20,48 +40,93 @@ import androidx.media3.session.SessionToken;
 import com.google.common.util.concurrent.ListenableFuture;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 
 final class PlayerBar implements Player.Listener {
     final LinearLayout view;
-    private final Activity ctx;
+    private final MainActivity ctx;
     private final Ui ui;
+    private final LinearLayout summary;
     private final TextView line, sub;
-    private final Button miniPlay;
+    private final ImageButton miniPlay;
+    private final ImageView miniArt;
+    final Artwork artwork;
     private final Handler timer = new Handler(Looper.getMainLooper());
     private MediaController controller;
     private ListenableFuture<MediaController> pending;
-    private AlertDialog dialog;
-    private TextView title, artist, time;
-    private Button toggle, shuffle, repeat, previous, next;
+    private Dialog dialog;
+    private TextView title, artist, time, length;
+    private ImageView largeArt;
+    private CoverPanel cover;
+    private int coverWidth;
+    private ImageButton toggle, shuffle, repeat, previous, next;
     private SeekBar seek;
     private boolean dragging;
     private String connectionStatus = "Connecting player...";
 
-    PlayerBar(Activity ctx, Ui ui) {
+    PlayerBar(MainActivity ctx, Ui ui) {
         this.ctx = ctx;
         this.ui = ui;
+        boolean compact = ui.shortLandscape();
         view = ui.row();
-        view.setBackgroundColor(Ui.PANEL);
-        ui.pad(view, 12, 4);
+        view.setBackground(ui.shape(Ui.PANEL, 16));
+        ui.pad(view, compact ? 3 : 6, compact ? 0 : 4);
+        summary = ui.row();
+        summary.setMinimumHeight(ui.dp(48));
+        summary.setBackground(ui.press(Color.TRANSPARENT, 12));
+        miniArt = ui.cover(9);
+        int sleeve = ui.dp(compact ? 36 : 44);
+        summary.addView(miniArt, sleeve, sleeve);
+        if (compact && (ui.largeType() || ctx.getResources().getConfiguration().screenWidthDp < 600))
+            miniArt.setVisibility(View.GONE);
         LinearLayout names = ui.col();
-        line = ui.text("Nothing playing", 17, Ui.INK);
-        sub = ui.text("Select a track from your library", 13, Ui.SOFT);
+        ui.pad(names, compact ? 6 : 10, 0);
+        line = ui.text("Nothing playing", 16, Ui.INK);
+        line.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        sub = ui.text(connectionStatus, 13, Ui.SOFT);
         ui.singleLine(line);
         ui.singleLine(sub);
         names.addView(line);
         names.addView(sub);
-        names.setContentDescription("Now playing");
-        names.setFocusable(true);
-        names.setOnClickListener(v -> open());
-        ui.grow(view, names);
-        miniPlay = ui.button("Play", this::togglePlayback);
-        view.addView(miniPlay);
+        names.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        ui.grow(summary, names);
+        summary.setContentDescription("Now playing");
+        summary.setScreenReaderFocusable(true);
+        ViewCompat.setAccessibilityDelegate(summary, new AccessibilityDelegateCompat() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(Button.class.getName());
+            }
+        });
+        summary.setOnClickListener(v -> open());
+        summary.setEnabled(false);
+        ui.grow(view, summary);
+        miniPlay = ui.icon(Glyph.Mark.PLAY, "Play", 22, Ui.INK, Color.TRANSPARENT, this::togglePlayback);
+        view.addView(miniPlay, ui.dp(48), ui.dp(48));
         miniPlay.setEnabled(false);
+        Ui.readAfter(miniPlay, summary);
+        artwork = new Artwork(ctx, this::showArt);
+    }
+    void beforeNavigation(View firstTab) { Ui.readAfter(firstTab, miniPlay); }
+    private void showArt(Bitmap image) {
+        if (image == null) miniArt.setImageDrawable(new CoverTile()); else miniArt.setImageBitmap(image);
+        if (largeArt == null) return;
+        int height = image == null ? coverWidth : Math.min(coverWidth,
+                Math.max(coverWidth * 9 / 16, Math.round(coverWidth * ((float) image.getHeight() / image.getWidth()))));
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) largeArt.getLayoutParams();
+        if (lp.height != height) { lp.height = height; largeArt.setLayoutParams(lp); }
+        if (image == null) largeArt.setImageDrawable(new CoverTile()); else largeArt.setImageBitmap(image);
     }
     void connect() {
+        connectionStatus = "Connecting player...";
         SessionToken token = new SessionToken(ctx, new ComponentName(ctx, PlaybackService.class));
-        ListenableFuture<MediaController> request = new MediaController.Builder(ctx, token).buildAsync();
+        ListenableFuture<MediaController> request = new MediaController.Builder(ctx, token)
+                .setListener(new MediaController.Listener() {
+                    @Override public void onDisconnected(MediaController lost) {
+                        if (controller == lost && cover != null) cover.bind(null, null);
+                    }
+                }).buildAsync();
         pending = request;
         request.addListener(() -> {
             if (pending != request) return;
@@ -82,6 +147,8 @@ final class PlayerBar implements Player.Listener {
     }
     void disconnect() {
         if (dialog != null) dialog.dismiss();
+        summary.setEnabled(false);
+        miniPlay.setEnabled(false);
         if (controller != null) controller.removeListener(this);
         controller = null;
         ListenableFuture<MediaController> request = pending;
@@ -113,28 +180,61 @@ final class PlayerBar implements Player.Listener {
         message("Can't play this file: " + e.getErrorCodeName());
     }
     private void message(String text) { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show(); }
+    private static String label(CharSequence live, CharSequence queued, String missing) {
+        return live != null && live.length() != 0 ? live.toString()
+                : queued != null && queued.length() != 0 ? queued.toString() : missing;
+    }
+    void refreshMetadata() { if (controller != null) update(); }
+    void refreshLyrics() {
+        if (cover == null) return;
+        MediaItem current = controller == null || !controller.isConnected() ? null : controller.getCurrentMediaItem();
+        String id = current == null ? null : current.mediaId;
+        cover.bind(id, TextUtils.isEmpty(id) || controller.getPlaybackState() == Player.STATE_IDLE
+                ? null : ctx.lyricsFor(id));
+    }
     private void update() {
-        boolean has = controller != null && controller.getCurrentMediaItem() != null;
-        MediaMetadata m = has ? controller.getMediaMetadata() : null;
-        String song = m == null || m.title == null ? "Nothing playing" : m.title.toString();
-        String by = m == null || m.artist == null ? connectionStatus : m.artist.toString();
+        MediaItem current = controller == null ? null : controller.getCurrentMediaItem();
+        boolean has = current != null;
+        MediaMetadata m = has ? controller.getMediaMetadata() : MediaMetadata.EMPTY;
+        MediaMetadata queued = has ? current.mediaMetadata : MediaMetadata.EMPTY;
+        Track resolved = has ? ctx.trackFor(current.mediaId) : null;
+        String song = resolved != null ? resolved.title() : label(m.title, queued.title, has ? "Untitled" : "Nothing playing");
+        String by = resolved != null ? resolved.artist() : label(m.artist, queued.artist, has ? "Unknown artist" : connectionStatus);
         String playText = has && controller.getPlayWhenReady() && controller.getPlaybackState() != Player.STATE_ENDED
                 ? "Pause" : "Play";
-        line.setText(song);
-        sub.setText(by);
-        miniPlay.setEnabled(has);
-        miniPlay.setText(playText);
-        if (dialog == null || !has) return;
-        title.setText(song);
-        artist.setText(by);
-        toggle.setText(playText);
-        previous.setEnabled(controller.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS));
-        next.setEnabled(controller.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT));
-        shuffle.setText(controller.getShuffleModeEnabled() ? "Shuffle on" : "Shuffle off");
-        ui.active(shuffle, controller.getShuffleModeEnabled());
+        Ui.updateText(line, song);
+        Ui.updateText(sub, by);
+        String state = !has ? by : controller.getPlaybackState() == Player.STATE_BUFFERING ? "Buffering"
+                : controller.getPlaybackState() == Player.STATE_ENDED ? "Finished" : controller.isPlaying() ? "Playing" : "Paused";
+        String description = has ? song + ", " + by + ", " + state : song + ". " + state;
+        if (!TextUtils.equals(description, ViewCompat.getStateDescription(summary)))
+            ViewCompat.setStateDescription(summary, description);
+        summary.setEnabled(has);
+        artwork.select(has ? current.mediaId : "");
+        Glyph.Mark playMark = playText.equals("Pause") ? Glyph.Mark.PAUSE : Glyph.Mark.PLAY;
+        ui.iconState(miniPlay, playMark, playText, Ui.INK, has);
+        if (dialog == null) return;
+        refreshLyrics();
+        if (!has) { dialog.dismiss(); return; }
+        Ui.updateText(title, song);
+        String album = resolved != null ? resolved.album() : label(m.albumTitle, queued.albumTitle, "");
+        if (!album.isEmpty() && !"Unknown album".equals(album) && !"Folder audio".equals(album)) {
+            SpannableStringBuilder credit = new SpannableStringBuilder(by);
+            int split = credit.length(); credit.append("  \u00b7  ").append(album);
+            credit.setSpan(new ForegroundColorSpan(Ui.SOFT), split, credit.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            Ui.updateText(artist, credit);
+        } else Ui.updateText(artist, by);
+        ui.iconState(toggle, playMark, playText, Ui.BG, true);
+        ui.iconState(previous, Glyph.Mark.PREVIOUS, "Previous track", Ui.INK, controller.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS));
+        ui.iconState(next, Glyph.Mark.NEXT, "Next track", Ui.INK, controller.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT));
+        boolean mixed = controller.getShuffleModeEnabled();
+        ui.iconState(shuffle, Glyph.Mark.SHUFFLE, mixed ? "Shuffle on" : "Shuffle off", mixed ? Ui.MINT : Ui.SOFT, true);
+        shuffle.setSelected(mixed);
         int mode = controller.getRepeatMode();
-        repeat.setText(mode == Player.REPEAT_MODE_ONE ? "Repeat one" : mode == Player.REPEAT_MODE_ALL ? "Repeat all" : "Repeat off");
-        ui.active(repeat, mode != Player.REPEAT_MODE_OFF);
+        ui.iconState(repeat, mode == Player.REPEAT_MODE_ONE ? Glyph.Mark.REPEAT_ONE : Glyph.Mark.REPEAT,
+                mode == Player.REPEAT_MODE_ONE ? "Repeat one" : mode == Player.REPEAT_MODE_ALL ? "Repeat all" : "Repeat off",
+                mode == Player.REPEAT_MODE_OFF ? Ui.SOFT : Ui.MINT, true);
+        repeat.setSelected(mode != Player.REPEAT_MODE_OFF);
         tick.run();
     }
     private final Runnable tick = new Runnable() {
@@ -144,29 +244,119 @@ final class PlayerBar implements Player.Listener {
             long duration = controller.getDuration(), position = controller.getCurrentPosition();
             seek.setEnabled(duration > 0 && controller.isCurrentMediaItemSeekable());
             if (!dragging) {
-                seek.setProgress(duration > 0 ? (int)(position * 1000 / duration) : 0);
-                time.setText(ctx.getString(R.string.playback_position, Track.time(position), duration > 0 ? Track.time(duration) : "--:--"));
+                int progress = duration > 0 ? (int) (position * 1000 / duration) : 0;
+                if (seek.getProgress() != progress) seek.setProgress(progress);
+                Ui.updateText(time, Track.time(position));
+                Ui.updateText(length, duration > 0 ? Track.time(duration) : "--:--");
             }
-            timer.postDelayed(this, 550);
+            if (controller.isPlaying()) timer.postDelayed(this, 550);
         }
     };
     private void open() {
         if (controller == null || controller.getCurrentMediaItem() == null) {
             message("Select a library track first."); return;
         }
+        if (dialog != null) return;
+        WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(view);
+        Insets bars = insets == null ? Insets.NONE : insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        int safeWidth = view.getRootView().getWidth() - bars.left - bars.right;
+        int safeHeight = view.getRootView().getHeight() - bars.top - bars.bottom;
+        boolean compact = ui.shortLandscape();
+        int width = Math.max(1, Math.min(ui.dp(compact ? 660 : 500), safeWidth - ui.dp(16)));
+        int padding = compact || width < ui.dp(320) ? 12 : 20;
+        int inside = Math.max(1, width - 2 * ui.dp(padding));
+        dialog = new Dialog(ctx);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setTitle("Now playing");
+        LinearLayout sheet = ui.col();
+        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff253c38, Ui.BG});
+        surface.setCornerRadius(ui.dp(24));
+        sheet.setBackground(surface);
+        sheet.setClipToOutline(true);
+        LinearLayout header = ui.row();
+        ui.pad(header, padding, compact ? 0 : 4);
+        TextView heading = ui.eyebrow("NOW PLAYING");
+        heading.setAccessibilityHeading(true);
+        ui.grow(header, heading);
+        ImageButton close = ui.icon(Glyph.Mark.DOWN, "Close now playing", 23, Ui.INK, Color.TRANSPARENT, dialog::dismiss);
+        header.addView(close, ui.dp(48), ui.dp(48)); sheet.addView(header);
+        NestedScrollView scroll = new NestedScrollView(ctx);
         LinearLayout body = ui.col();
-        ui.pad(body, 20, 12);
-        title = ui.heading("");
-        artist = ui.text("", 16, Ui.SOFT);
-        time = ui.text("", 14, Ui.SOFT);
+        ui.pad(body, padding, compact ? 6 : 12);
+        boolean beside = compact && inside >= ui.dp(320);
+        coverWidth = Math.max(1, Math.min(Math.min(beside ? inside / 4 : inside,
+                ui.dp(compact ? 128 : ui.largeType() ? 200 : 300)), safeHeight / (ui.largeType() ? 4 : 3)));
+        largeArt = ui.cover(18);
+        LinearLayout.LayoutParams coverSizeParams = new LinearLayout.LayoutParams(coverWidth, coverWidth);
+        largeArt.setElevation(ui.dp(3));
+        boolean wide = beside && !ui.largeType() && inside >= ui.dp(460);
+        int modeWidth = Math.min(inside, ui.dp(wide ? 184 : ui.largeType() ? 320 : 220));
+        cover = new CoverPanel(ui, largeArt, modeWidth, this::refreshLyrics);
+        Ui.readAfter(cover.artMode, close);
+        LinearLayout.LayoutParams modesSize = new LinearLayout.LayoutParams(modeWidth, Ui.WRAP);
+        if (wide) {
+            header.addView(cover.modes, header.indexOfChild(close), modesSize);
+        } else {
+            modesSize.gravity = Gravity.CENTER_HORIZONTAL;
+            modesSize.bottomMargin = ui.dp(8);
+            body.addView(cover.modes, modesSize);
+        }
+        int readerHeight = Math.max(coverWidth, cover.verse.getLineHeight() * 3 + ui.dp(24));
+        LinearLayout.LayoutParams readerSize = new LinearLayout.LayoutParams(
+                wide ? (inside - ui.dp(16)) * 3 / 5 : Ui.MATCH, readerHeight);
+        LinearLayout credits = ui.col();
+        title = ui.text("", compact ? 22 : 27, Ui.INK);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setAccessibilityHeading(true);
+        artist = ui.text("", 17, Ui.MINT);
+        credits.addView(title);
+        credits.addView(artist);
+        if (beside) {
+            LinearLayout lead = ui.row();
+            coverSizeParams.setMarginEnd(ui.dp(16));
+            lead.addView(largeArt, coverSizeParams);
+            if (wide) {
+                readerSize.setMarginEnd(ui.dp(16));
+                lead.addView(cover.reader, readerSize);
+            } else {
+                readerSize.bottomMargin = ui.dp(8);
+                body.addView(cover.reader, readerSize);
+            }
+            ui.grow(lead, credits);
+            body.addView(lead);
+        } else {
+            coverSizeParams.gravity = Gravity.CENTER_HORIZONTAL;
+            body.addView(largeArt, coverSizeParams);
+            body.addView(cover.reader, readerSize);
+            ui.gap(body, ui.largeType() || compact ? 8 : 16);
+            body.addView(credits);
+        }
+        showArt(artwork.current());
+        time = ui.text("", 13, Ui.SOFT);
+        length = ui.text("", 13, Ui.SOFT); length.setGravity(Gravity.END);
+        time.setFontFeatureSettings("tnum"); length.setFontFeatureSettings("tnum");
+        time.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        length.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         seek = new SeekBar(ctx);
         seek.setContentDescription("Playback position");
+        ViewCompat.setAccessibilityDelegate(seek, new AccessibilityDelegateCompat() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setStateDescription(controller != null && controller.getDuration() > 0
+                        ? time.getText() + " of " + length.getText() : time.getText() + ", duration unavailable");
+            }
+        });
         seek.setMax(1000);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onStartTrackingTouch(SeekBar s) { dragging = true; }
             public void onProgressChanged(SeekBar s, int value, boolean user) {
-                if (user && controller != null && controller.getDuration() > 0)
-                    time.setText(ctx.getString(R.string.playback_position, Track.time(controller.getDuration() * value / 1000), Track.time(controller.getDuration())));
+                if (user && controller != null && controller.getDuration() > 0) {
+                    long target = controller.getDuration() * value / 1000;
+                    Ui.updateText(time, Track.time(target));
+                    if (!dragging) controller.seekTo(target); // Keyboard and accessibility actions have no touch-up.
+                }
             }
             public void onStopTrackingTouch(SeekBar s) {
                 if (controller != null && controller.getDuration() > 0)
@@ -174,32 +364,141 @@ final class PlayerBar implements Player.Listener {
                 dragging = false;
             }
         });
-        body.addView(title);
-        body.addView(artist);
-        body.addView(seek);
-        body.addView(time);
-        LinearLayout transport = ui.row(), modes = ui.row();
-        previous = ui.button("Previous", () -> controller.seekToPrevious());
-        toggle = ui.button("Play", this::togglePlayback);
-        next = ui.button("Next", () -> controller.seekToNext());
-        shuffle = ui.button("Shuffle", () -> controller.setShuffleModeEnabled(!controller.getShuffleModeEnabled()));
-        repeat = ui.button("Repeat", () -> controller.setRepeatMode(switch (controller.getRepeatMode()) {
+        ui.gap(body, compact ? 0 : 6);
+        seek.setPadding(ui.dp(12), 0, ui.dp(12), 0);
+        body.addView(seek, Ui.MATCH, ui.dp(48));
+        LinearLayout times = ui.row();
+        ui.grow(times, time); ui.grow(times, length); body.addView(times);
+        ui.gap(body, compact ? 4 : 10);
+        addTransport(body, inside, compact);
+        ui.gap(body, compact ? 4 : 12);
+        Button details = ui.pill("Song info & lyrics", false, () -> {
+            MediaItem current = controller == null ? null : controller.getCurrentMediaItem();
+            ctx.songInfo(current == null ? null : current.mediaId);
+        });
+        details.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        details.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, new Glyph(ui.dp(16), Glyph.Mark.FORWARD, Ui.MINT), null);
+        body.addView(details);
+        scroll.addView(body); sheet.addView(scroll); dialog.setContentView(sheet);
+        Window window = dialog.getWindow();
+        WindowCompat.setDecorFitsSystemWindows(window, true);
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setDimAmount(.65f);
+        dialog.setOnDismissListener(d -> {
+            timer.removeCallbacks(tick);
+            dialog = null; largeArt = null; cover = null; dragging = false;
+            title = artist = time = length = null;
+            toggle = shuffle = repeat = previous = next = null;
+            seek = null;
+        });
+        dialog.show();
+        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        update();
+    }
+    static final class CoverPanel {
+        final LinearLayout modes;
+        final NestedScrollView reader;
+        final TextView verse, source;
+        final Button artMode, lyricsMode;
+        private final ImageView art;
+        private String mediaId;
+        private AutoLyrics.Text entry;
+
+        CoverPanel(Ui ui, ImageView art, int modeWidth, Runnable refresh) {
+            this.art = art;
+            modes = ui.row();
+            modes.setBackground(ui.shape(Ui.PANEL, 14));
+            ui.pad(modes, 3, 3);
+            artMode = ui.segment("Artwork", () -> select(false));
+            lyricsMode = ui.segment("Lyrics", () -> {
+                // A tap on the outgoing track must not open the incoming track's lyrics.
+                String before = mediaId;
+                refresh.run();
+                if (entry != null && Objects.equals(before, mediaId)) select(true);
+            });
+            Ui.readAfter(lyricsMode, artMode);
+            int free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+            artMode.measure(free, free);
+            lyricsMode.measure(free, free);
+            int minimum = 2 * Math.max(artMode.getMeasuredWidth(), lyricsMode.getMeasuredWidth());
+            if (modeWidth - modes.getPaddingLeft() - modes.getPaddingRight() < minimum) {
+                modes.setOrientation(LinearLayout.VERTICAL);
+                modes.addView(artMode, Ui.MATCH, Ui.WRAP);
+                modes.addView(lyricsMode, Ui.MATCH, Ui.WRAP);
+            } else {
+                ui.grow(modes, artMode);
+                ui.grow(modes, lyricsMode);
+            }
+            modes.setVisibility(View.GONE);
+            reader = new NestedScrollView(ui.ctx);
+            reader.setBackground(ui.shape(Ui.PANEL, 18));
+            reader.setClipToOutline(true);
+            reader.setAccessibilityPaneTitle("Lyrics");
+            LinearLayout lines = ui.col();
+            ui.pad(lines, 14, 12);
+            verse = ui.text("", 17, Ui.INK);
+            verse.setLineSpacing(ui.dp(3), 1f);
+            Ui.readAfter(verse, lyricsMode);
+            lines.addView(verse);
+            ui.gap(lines, 8);
+            source = ui.text("", 13, Ui.SOFT);
+            lines.addView(source);
+            Ui.readAfter(source, verse);
+            reader.addView(lines, Ui.MATCH, Ui.WRAP);
+            select(false);
+        }
+
+        void bind(String id, AutoLyrics.Text next) {
+            if (TextUtils.isEmpty(id) || next != null && (TextUtils.isEmpty(next.body())
+                    || TextUtils.getTrimmedLength(next.body()) == 0)) next = null;
+            boolean changedTrack = !Objects.equals(mediaId, id);
+            if (!changedTrack && Objects.equals(entry, next)) return;
+            mediaId = id;
+            entry = next;
+            if (changedTrack || next == null) {
+                select(false);
+                reader.scrollTo(0, 0);
+            }
+            Ui.updateText(verse, next == null ? "" : next.body());
+            Ui.updateText(source, next == null ? "" : next.source());
+            modes.setVisibility(next == null ? View.GONE : View.VISIBLE);
+        }
+
+        private void select(boolean lyrics) {
+            artMode.setSelected(!lyrics);
+            lyricsMode.setSelected(lyrics);
+            art.setVisibility(lyrics ? View.GONE : View.VISIBLE);
+            reader.setVisibility(lyrics ? View.VISIBLE : View.GONE);
+        }
+    }
+    private void addTransport(LinearLayout body, int inside, boolean compact) {
+        previous = ui.icon(Glyph.Mark.PREVIOUS, "Previous track", 27, Ui.INK, Color.TRANSPARENT, () -> controller.seekToPrevious());
+        toggle = ui.icon(Glyph.Mark.PLAY, "Play", 29, Ui.BG, Ui.MINT, this::togglePlayback);
+        next = ui.icon(Glyph.Mark.NEXT, "Next track", 27, Ui.INK, Color.TRANSPARENT, () -> controller.seekToNext());
+        shuffle = ui.icon(Glyph.Mark.SHUFFLE, "Shuffle off", 22, Ui.SOFT, Color.TRANSPARENT,
+                () -> controller.setShuffleModeEnabled(!controller.getShuffleModeEnabled()));
+        repeat = ui.icon(Glyph.Mark.REPEAT, "Repeat off", 22, Ui.SOFT, Color.TRANSPARENT, () -> controller.setRepeatMode(switch (controller.getRepeatMode()) {
             case Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL;
             case Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE;
             case Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_OFF;
             default -> throw new IllegalStateException("Unrecognized repeat mode");
         }));
-        ui.grow(transport, previous);
-        ui.grow(transport, toggle);
-        ui.grow(transport, next);
-        ui.grow(modes, shuffle);
-        ui.grow(modes, repeat);
+        int primary = ui.dp(compact ? 52 : 64), target = ui.dp(48);
+        boolean split = inside < primary + 4 * target;
+        LinearLayout transport = ui.row();
+        ImageButton[] buttons = split ? new ImageButton[]{previous, toggle, next}
+                : new ImageButton[]{shuffle, previous, toggle, next, repeat};
+        for (ImageButton b : buttons) {
+            if (b == toggle) transport.addView(b, primary, primary);
+            else transport.addView(b, new LinearLayout.LayoutParams(0, target, 1));
+        }
         body.addView(transport);
-        body.addView(modes);
-        dialog = new AlertDialog.Builder(ctx).setTitle("Now playing").setView(body)
-                .setPositiveButton("Close", null).create();
-        dialog.setOnDismissListener(d -> { dialog = null; dragging = false; timer.removeCallbacks(tick); });
-        dialog.show();
-        update();
+        if (split) {
+            LinearLayout modes = ui.row();
+            ui.grow(modes, shuffle); ui.grow(modes, repeat);
+            body.addView(modes);
+        }
     }
 }

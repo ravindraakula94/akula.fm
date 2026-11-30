@@ -11,11 +11,13 @@ import tempfile
 from pathlib import Path
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
+from engine import check_scripts
+
 NATIVE = Path(__file__).resolve().parent
 ROOT = NATIVE.parent
 LOCK = NATIVE / "runtime-lock.json"
 ABIS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86": (1, 3), "x86_64": (2, 62)}
-ELFS = {f"lib/{abi}/lib{tool}.so" for abi in ABIS for tool in ("python", "ffmpeg", "ffprobe")}
+ELFS = {f"lib/{abi}/lib{tool}.so" for abi in ABIS for tool in ("python", "ffmpeg", "ffprobe", "quickjs")}
 ARCHIVES = {"assets/runtime/python.zip", "assets/runtime/yt-dlp.zip"}
 LEGAL = "assets/licenses/native/"
 
@@ -78,6 +80,13 @@ def check_shape(payloads):
     for component in ("python", "ffmpeg", "yt-dlp", "ndk"):
         if not any(p.startswith(f"{LEGAL}{component}/") for p in payloads):
             raise ValueError(f"No notices for {component}")
+    required = {LEGAL + name for name in (
+        "quickjs/LICENSE", "quickjs/source-notices.txt", "quickjs/Unicode-17.txt",
+        "ejs/LICENSE", "ejs/meriyah-LICENSE.md", "ejs/astring-LICENSE",
+        "ejs/Unicode-16.txt", "ejs/NOTICE.txt", "ndk/NOTICE",
+    )}
+    if missing := required - payloads.keys():
+        raise ValueError(f"Missing JS runtime notices: {sorted(missing)}")
 
 
 def check_elf(path, abi):
@@ -96,6 +105,9 @@ def check_elf(path, abi):
             fields = struct.unpack("<IIQQQQQQ" if bits == 2 else "<IIIIIIII", raw.read(size))
             if fields[0] == 1:
                 loads.append(fields[-1])
+                offset, vaddr = fields[2:4] if bits == 2 else fields[1:3]
+                if (vaddr - offset) % 16384:
+                    raise ValueError(f"Incongruent Android load segment: {path}")
             elif fields[0] == 3:
                 raw.seek(fields[2 if bits == 2 else 1])
                 linker = raw.read(fields[5 if bits == 2 else 4]).rstrip(b"\0")
@@ -113,6 +125,8 @@ def inventory(runtime):
                            ("yt-dlp.zip", {"yt_dlp/__main__.py", "yt_dlp/YoutubeDL.py"})):
         with ZipFile(paths[f"assets/runtime/{name}"]) as z:
             entries = unique_entries(z)
+            if name == "yt-dlp.zip":
+                check_scripts(z)
             if not required.issubset(entries):
                 raise ValueError(f"Incomplete {name}: missing {required - entries.keys()}")
             for entry in entries:
