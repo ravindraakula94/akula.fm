@@ -13,23 +13,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URL;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 
 class YouTube {
     private final Context context;
-    private static final Pattern DOWNLOAD_LINK = Pattern.compile(
-            "(?im)^\\s*(?:free\\s+)?download(?:\\s+(?:the\\s+)?(?:audio|video|track|song|file|mp3|music))?"
-                    + "(?:\\s+here)?\\s*[:\\-]\\s*(https://[^\\s<>\"\\]]+)");
-    private static final Pattern MEDIA_FILE = Pattern.compile("(?i).+\\.(?:mp3|m4[abv]|aac|flac|oga|ogg|opus|wav|mp4|webm|mov|mkv|mpeg|mpg)");
 
     YouTube(Context context) { this.context = context.getApplicationContext(); }
 
@@ -43,10 +36,13 @@ class YouTube {
         List<String> path = uri.getPathSegments();
         String id = null;
         if ("youtu.be".equals(host) && path.size() == 1) id = path.get(0);
+        if (("www.youtube-nocookie.com".equals(host) || "youtube-nocookie.com".equals(host))
+                && path.size() == 2 && "embed".equals(path.get(0))) id = path.get(1);
         if ("youtube.com".equals(host) || "www.youtube.com".equals(host) || "m.youtube.com".equals(host)
                 || "music.youtube.com".equals(host)) {
             if (path.size() == 1 && "watch".equals(path.get(0))) id = uri.getQueryParameter("v");
-            if (path.size() == 2 && ("shorts".equals(path.get(0)) || "live".equals(path.get(0)))) id = path.get(1);
+            if (path.size() == 2 && ("shorts".equals(path.get(0)) || "live".equals(path.get(0))
+                    || "embed".equals(path.get(0)))) id = path.get(1);
         }
         return id != null && id.matches("[A-Za-z0-9_-]{11}") ? new Video(id, "YouTube video", "YouTube", "") : null;
     }
@@ -57,30 +53,6 @@ class YouTube {
                 .appendQueryParameter("fields", "items(id/videoId,snippet(title,channelTitle,thumbnails(medium/url,default/url)))")
                 .appendQueryParameter("q", query).build();
         return parse(get(endpoint, key));
-    }
-    URI downloadFor(String key, Video video) throws IOException, JSONException {
-        Uri endpoint = Uri.parse("https://www.googleapis.com/youtube/v3/videos").buildUpon()
-                .appendQueryParameter("part", "snippet").appendQueryParameter("id", video.id())
-                .appendQueryParameter("fields", "items(id,snippet/description)").build();
-        JSONArray items = new JSONObject(get(endpoint, key)).getJSONArray("items");
-        for (int i = 0; i < items.length(); i++) {
-            JSONObject item = items.getJSONObject(i);
-            if (video.id().equals(item.getString("id")))
-                return creatorFile(item.getJSONObject("snippet").getString("description"));
-        }
-        throw new IOException("This video is no longer available.");
-    }
-    static URI creatorFile(String description) {
-        Matcher matches = DOWNLOAD_LINK.matcher(description);
-        while (matches.find()) {
-            String candidate = matches.group(1);
-            try {
-                URI file = AudioDownload.link(candidate);
-                if (file.getPath() != null && MEDIA_FILE.matcher(file.getPath()).matches()) return file;
-            }
-            catch (IllegalArgumentException ignored) { /* Not an external downloadable source. */ }
-        }
-        return null;
     }
     String get(Uri endpoint, String key) throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(endpoint.toString()).openConnection();

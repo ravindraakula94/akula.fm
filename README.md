@@ -10,10 +10,50 @@ the APK with JDK 17, the Android 36 SDK, Python 3.11+ and the included Gradle
 wrapper (`.\gradlew.bat :app:assembleDebug` on Windows). Gradle checks the
 native payloads against the reviewed build lock before packaging.
 
-The v0.3.0 test APK is **akula.fm Preview** (`fm.akula.player.preview`). It
+The test APK is **akula.fm Preview** (`fm.akula.player.preview`). It
 installs beside the stable player without replacing it or clearing its
 playlists. The two apps have separate settings, so set up the preview's key
 once and use the package name and signing SHA-1 displayed in that app.
+
+### Visual previews
+
+The v0.4.0 UI previews update **akula.fm Preview** in place. The palette and
+playback behavior are unchanged. Now Playing uses a bottom sheet with artwork,
+a timeline, and labeled transport symbols; tap the mini-player to open it.
+The mini-player and listening sheet display embedded covers and remember the
+thumbnail of newly saved videos when available. They read artwork locally
+during playback. Older files with no artwork use the illustrated sleeve.
+Library and Playlists use numbered song rows with right-aligned durations.
+The segmented Library filter switches between songs, artists, and albums;
+the folder and refresh symbols keep the same actions as before.
+Discover presents its one-time setup in three steps. Results pair wide
+thumbnails with the title and channel; tap a row for **Open YouTube** or
+**Download**. Pasting a video link still works without a search key.
+
+#### Song info & lyrics (Preview 5)
+
+Open **Song info & lyrics** from Now Playing or from a Library song's **More
+options**. Choose **Find recording**, edit the suggested title and artist,
+and compare releases and durations before selecting **Use this recording**.
+The [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) match is saved
+locally and can be removed with **Use original file details**. It changes how
+the app groups and displays the track, not the audio file or playlist membership.
+MusicBrainz's [core metadata is CC0](https://musicbrainz.org/doc/About/Data_License).
+The Artists view lists separately credited performers. Albums uses release credits to
+keep compilations together and distinguish different artists' albums with
+the same name. Untagged tracks stay in Songs; folder names are not treated
+as album titles just because a file was stored there.
+
+**Lyrics** can read text already in the file's ID3 or Vorbis lyrics tags
+without a network request, or look up an edition on [English Wikisource](https://en.wikisource.org/).
+Available public-domain verses are displayed in the app with their source.
+Choose an edition: a historical text is not necessarily the wording of a particular
+recording. For a matched song, **Find linked lyrics pages** can open sources
+catalogued by MusicBrainz. Not every song has a text or a linked page.
+
+Neither lookup requires a YouTube key. Scanning and playback do not send your
+library to these providers: only the title/artist, title, or public recording/edition identifier
+needed for the lookup you select is sent. No audio files are uploaded.
 
 ### Discover
 
@@ -25,15 +65,20 @@ Paste and save the key once. It stays on this device; existing keys
 survive updates. Use Discover's settings menu to replace or remove it.
 
 Search for music videos. Each result shows its thumbnail, title, and channel.
-Tap a result or paste a YouTube video link for two actions: **Open YouTube**
-or **Download**. Download checks that specific video's full description for
-a creator-offered external file, such as `Download: https://media.example/track.m4a`.
-If present, the embedded downloader saves its best available audio immediately:
-no other app, format picker, or extra confirmation. If no such file is
-listed, the app reports it as unavailable without prompting for more input.
-It does **not** extract the YouTube-hosted playback stream. The
-[YouTube API policies](https://developers.google.com/youtube/terms/developer-policies)
-restrict downloading and separating audio from those streams.
+Tap a result, then **Download**. The app sends that video's watch URL directly
+to the embedded downloader and saves its best accessible audio in
+`Music/akula.fm`. It does not inspect the description for a file link.
+**Open YouTube** is the other result action. Pasting a single YouTube video
+link works the same way, even without a search API key.
+
+Download prefers the highest-ranked available audio-only stream (bitrate,
+then sample rate); if none is available it extracts the audio from a combined
+video. It keeps the original codec when possible and uses the highest VBR
+quality for a necessary lossy conversion. There is no format picker,
+second prompt, or separate Seal installation. Only save videos you have
+permission to download. Some videos or networks require sign-in, reject
+automated requests, or offer no accessible audio. The app reports the error;
+it does not use account cookies or unlock restricted content.
 
 You can also paste a direct HTTPS media link you have permission to download
 and tap **Search**; this works without an API key. The local yt-dlp/FFmpeg
@@ -41,14 +86,16 @@ runtime extracts audio when needed and preserves the codec when possible.
 Tracks appear in `Music/akula.fm` and in Library. Keep the activity open
 until saving finishes.
 
-The opt-in Android device test downloads MDN's [CC0 video fixture](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4)
-over HTTPS, checks that only the original AAC track was saved, plays it, and
-removes its test row. The offline device tests also check best-audio selection
-and conversion to playable MP3 when the source audio cannot be copied to a
-supported output. To run the full suite, including the HTTPS test, on a test emulator:
+The Android device tests exercise a result tap through the real YouTube
+extractor, best-audio selection and MediaStore using replayed network responses.
+They also test a real HTTPS import of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),
+MP3 fallback and playback. The separate live watch-link test uses the Blender
+Foundation's [Big Buck Bunny](https://peach.blender.org/about/) and reports a
+skip rather than a successful download if YouTube requires sign-in on the
+test network. To opt in to both live checks on a test emulator:
 
 ```powershell
-.\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.authorizedMediaSmoke=true"
+.\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.authorizedMediaSmoke=true" "-Pandroid.testInstrumentationRunnerArguments.liveYoutubeSmoke=true"
 ```
 
 ## License and corresponding source
@@ -109,6 +156,14 @@ software license does not grant permission to download media.
    `build\distributions\v<versionName>`: the APK, public certificate, license,
    matching source ZIPs and `SHA256SUMS`. Review and attach **all** of them to
    the matching GitHub Release. Nothing is uploaded automatically.
+
+   To use newer release tooling for an existing tag, pass `-SourceRoot` with
+   a separate clean checkout of that tag, with its matching native build inputs
+   under `build/source-runtime`. The APK and source archive are built from the
+   tagged checkout; verified files are delivered under the tooling checkout's
+   `build/distributions`. No tag needs to move. The script refuses to overwrite
+   an existing release directory and delivers `SHA256SUMS` last. If delivery
+   fails, it reports where it kept the already-verified signed APK.
 
 3. Recipients can verify an APK without importing a certificate:
 

@@ -1,5 +1,6 @@
 package fm.akula.player;
 
+import android.graphics.Color;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -7,57 +8,73 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.TreeMap;
 
 final class LibraryPage {
     private final MainActivity app;
     private final Ui ui;
     private final Button[] filters = new Button[3];
-    private final Button permission, back;
+    private final Button permission, back, setup;
     private final TextView info;
     private final EditText search;
     private final ListView list;
     int mode;
     String group = "";
-    private List<Track> tracks = Collections.emptyList();
-    private String warning = "";
-    private boolean scanning;
+    private Library.Scan scan = new Library.Scan(Collections.emptyList(), Collections.emptyMap(), "");
+    private List<Library.Group> artistGroups, albumGroups;
+    private boolean scanning, loaded;
 
     LibraryPage(MainActivity app, Ui ui, LinearLayout page) {
         this.app = app;
         this.ui = ui;
+        boolean split = ui.shortLandscape();
+        LinearLayout controls = page;
+        if (split) {
+            page.setOrientation(LinearLayout.HORIZONTAL);
+            ScrollView scroll = new ScrollView(app);
+            controls = ui.col();
+            controls.setPaddingRelative(0, 0, ui.dp(10), 0);
+            scroll.addView(controls, Ui.MATCH, Ui.WRAP);
+            page.addView(scroll, new LinearLayout.LayoutParams(0, Ui.MATCH, .43f));
+        }
+        controls.addView(ui.eyebrow("ON DEVICE"));
         LinearLayout header = ui.row();
         ui.grow(header, ui.heading("Library"));
-        header.addView(ui.button("Folders", app::folders));
-        header.addView(ui.button("Refresh", app::refresh));
-        page.addView(header);
-        search = new EditText(app);
-        search.setSingleLine();
-        search.setHint("Filter songs, artists or albums");
-        page.addView(search);
+        header.addView(ui.icon(Glyph.Mark.FOLDER, "Folders", 22, Ui.MINT, Color.TRANSPARENT, app::folders), ui.dp(48), ui.dp(48));
+        header.addView(ui.icon(Glyph.Mark.REFRESH, "Refresh", 20, Ui.MINT, Color.TRANSPARENT, app::refresh), ui.dp(48), ui.dp(48));
+        header.addView(ui.icon(Glyph.Mark.MORE, "Automatic song info settings", 20, Ui.MINT, Color.TRANSPARENT, app::lookupSettings),
+                ui.dp(48), ui.dp(48));
+        controls.addView(header);
+        ui.gap(controls, 8);
+        search = ui.searchField("Filter songs, artists or albums");
+        controls.addView(search);
+        ui.gap(controls, 10);
         LinearLayout modes = ui.row();
+        modes.setBackground(ui.shape(Ui.PANEL, 14)); ui.pad(modes, 3, 3);
         String[] labels = {"Songs", "Artists", "Albums"};
         for (int i = 0; i < labels.length; i++) {
             int index = i;
-            filters[i] = ui.button(labels[i], () -> { mode = index; group = ""; render(); });
+            filters[i] = ui.segment(labels[i], () -> { mode = index; group = ""; render(); });
             ui.grow(modes, filters[i]);
         }
-        page.addView(modes);
-        back = ui.button("", this::back);
-        page.addView(back);
-        permission = ui.button("Allow device audio", app::requestAudio);
-        page.addView(permission);
-        info = ui.text("", 14, Ui.SOFT);
-        ui.pad(info, 2, 6);
-        page.addView(info);
+        controls.addView(modes);
+        setup = ui.pill("Set up automatic song info", false, app::lookupSettings);
+        controls.addView(setup, Ui.WRAP, Ui.WRAP);
+        back = ui.pill("", false, this::back);
+        controls.addView(back, Ui.WRAP, Ui.WRAP);
+        permission = ui.pill("Allow device audio", false, app::requestAudio);
+        controls.addView(permission, Ui.WRAP, Ui.WRAP);
+        info = ui.text("", 13, Ui.SOFT);
+        controls.addView(info);
         list = new ListView(app);
-        ui.fill(page, list);
+        if (split) {
+            list.setContentDescription("Library results");
+            page.addView(list, new LinearLayout.LayoutParams(0, Ui.MATCH, .57f));
+        } else ui.fill(page, list);
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             public void onTextChanged(CharSequence s, int start, int before, int count) { render(); }
@@ -66,54 +83,88 @@ final class LibraryPage {
     }
     String query() { return search.getText().toString(); }
     void restore(int mode, String group, String query) {
-        this.mode = mode;
-        this.group = group;
+        this.mode = mode >= 0 && mode < filters.length ? mode : 0;
+        this.group = this.mode == 0 || group == null ? "" : group;
         search.setText(query);
     }
     void update(List<Track> tracks, String warning, boolean scanning) {
-        this.tracks = tracks;
-        this.warning = warning;
+        update(new Library.Scan(tracks, Collections.emptyMap(), warning), scanning);
+    }
+    void update(Library.Scan scan, boolean scanning) {
+        this.scan = scan;
         this.scanning = scanning;
+        loaded = !scanning;
+        artistGroups = albumGroups = null;
         render();
     }
     void back() { group = ""; render(); }
+    private List<Library.Group> groups() {
+        if (mode == 0) return Collections.emptyList();
+        if (mode == 1) {
+            if (artistGroups == null) artistGroups = Library.groups(scan, true);
+            return artistGroups;
+        }
+        if (albumGroups == null) albumGroups = Library.groups(scan, false);
+        return albumGroups;
+    }
     void render() {
-        for (int i = 0; i < 3; i++) ui.active(filters[i], mode == i);
-        String q = query().trim().toLowerCase(Locale.ROOT);
+        for (int i = 0; i < filters.length; i++) filters[i].setSelected(mode == i);
+        String q = Library.key(query());
+        List<Library.Group> groups = groups();
+        Library.Group selected = null;
+        if (!group.isEmpty()) {
+            for (Library.Group g : groups) if (group.equals(g.key())) { selected = g; break; }
+            if (selected == null && loaded) group = "";
+        }
         boolean grouped = mode != 0 && group.isEmpty();
         back.setVisibility(group.isEmpty() ? View.GONE : View.VISIBLE);
-        back.setText(app.getString(R.string.group_back, group));
+        back.setText(app.getString(R.string.group_back, selected != null ? selected.name() : mode == 1 ? "Artists" : "Albums"));
         back.setContentDescription("Back to " + (mode == 1 ? "artists" : "albums"));
         permission.setVisibility(app.canReadAudio() ? View.GONE : View.VISIBLE);
+        setup.setVisibility(app.lookupNotConfigured() ? View.VISIBLE : View.GONE);
         List<Ui.Row> rows = new ArrayList<>();
         if (grouped) {
-            Map<String,Integer> groups = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-            for (Track t : tracks) {
-                String name = mode == 1 ? t.artist() : t.album();
-                if (name.toLowerCase(Locale.ROOT).contains(q)) groups.merge(name, 1, Integer::sum);
+            for (Library.Group g : groups) {
+                if (!q.isEmpty() && !Library.key(g.name()).contains(q) && !Library.key(g.credit()).contains(q)) continue;
+                int count = g.tracks().size();
+                String detail = (g.credit().isEmpty() ? "" : g.credit() + "  \u00b7  ") + count + (count == 1 ? " track" : " tracks");
+                rows.add(new Ui.Row(g.name(), detail, "", mode == 1 ? Glyph.Mark.ARTIST : Glyph.Mark.ALBUM, () -> {
+                    group = g.key();
+                    if (query().isEmpty()) render(); else search.setText("");
+                }, null));
             }
-            groups.forEach((name, count) -> rows.add(new Ui.Row(name, count + (count == 1 ? " track" : " tracks"), () -> {
-                group = name; search.setText(""); render();
-            }, null)));
         } else {
             List<Track> queue = new ArrayList<>();
-            for (Track t : tracks) {
-                if (!group.isEmpty() && !group.equalsIgnoreCase(mode == 1 ? t.artist() : t.album())) continue;
-                if (!q.isEmpty() && !(t.title() + "\n" + t.artist() + "\n" + t.album()).toLowerCase(Locale.ROOT).contains(q)) continue;
+            for (Track t : selected == null ? scan.tracks() : selected.tracks()) {
+                if (!q.isEmpty() && !matches(t, q)) continue;
                 queue.add(t);
-                String detail = t.artist() + "  /  " + t.album() + (t.duration() > 0 ? "  /  " + Track.time(t.duration()) : "");
-                rows.add(new Ui.Row(t.title(), detail, () -> app.player.play(queue, t), () -> app.playlists.addTrack(t)));
+                String artist = Library.credit(t.artist()), album = Library.albumName(t.album());
+                String detail = (artist.isEmpty() ? "Artist not tagged" : artist) + (album.isEmpty() ? "" : "  \u00b7  " + album);
+                rows.add(new Ui.Row(t.title(), detail, t.duration() > 0 ? Track.time(t.duration()) : "", null,
+                        () -> app.player.play(queue, t), () -> app.playlists.addTrack(t)));
             }
         }
         String label;
         if (scanning) label = "Reading local audio...";
-        else if (!warning.isEmpty()) label = warning;
-        else if (tracks.isEmpty()) label = app.canReadAudio() ? "No audio yet. Add music to Music or Downloads, or choose a folder."
+        else if (!scan.warning().isEmpty()) label = scan.warning();
+        else if (scan.tracks().isEmpty()) label = app.canReadAudio() ? "No audio yet. Add music to Music or Downloads, or choose a folder."
                 : "Allow audio access or choose a music folder to get started.";
-        else if (rows.isEmpty()) label = "No matches.";
-        else label = rows.size() + (grouped ? mode == 1 ? " artists" : " albums" : rows.size() == 1 ? " track" : " tracks");
-        info.setText(label);
+        else if (grouped && rows.isEmpty() && q.isEmpty()) label = "Only confirmed recordings appear here. "
+                + (app.identificationEnabled() ? "Unmatched tracks stay in Songs." : "Enable automatic song info or choose a recording manually.");
+        else if (rows.isEmpty()) label = "No matches. Try another name or clear the filter.";
+        else label = rows.size() + (grouped ? mode == 1 ? " artist" : " album" : " track") + (rows.size() == 1 ? "" : "s");
+        String warning = app.lookupWarning();
+        if (!warning.isEmpty()) label += "\n" + warning;
+        ui.status(info, label, rows.isEmpty() || !scan.warning().isEmpty() || !warning.isEmpty());
         ui.rows(list, rows);
         app.syncBack();
+    }
+
+    private boolean matches(Track t, String q) {
+        if (Library.key(t.title()).contains(q) || Library.key(t.artist()).contains(q) || Library.key(t.album()).contains(q)) return true;
+        Library.Info credits = scan.info(t);
+        if (Library.key(credits.albumArtist()).contains(q)) return true;
+        for (String name : credits.artists()) if (Library.key(name).contains(q)) return true;
+        return false;
     }
 }

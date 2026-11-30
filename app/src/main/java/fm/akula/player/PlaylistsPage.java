@@ -3,11 +3,15 @@ package fm.akula.player;
 import android.app.AlertDialog;
 import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteException;
+import android.graphics.Typeface;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,6 +29,8 @@ final class PlaylistsPage {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ListView list;
     private final TextView title, status;
+    private final ScrollView emptyScroll;
+    private final TextView emptyTitle, emptyDetail;
     private final Button back, create;
     private Map<String,Track> library = Collections.emptyMap();
     long id = -1;
@@ -35,18 +41,33 @@ final class PlaylistsPage {
         this.app = app;
         this.ui = ui;
         db = new Playlists(app.getApplicationContext());
+        page.addView(ui.eyebrow("YOUR COLLECTION"));
         LinearLayout header = ui.row();
         title = ui.heading("Playlists");
-        ui.singleLine(title);
+        title.setMaxLines(2); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         ui.grow(header, title);
-        create = ui.button("New playlist", () -> newList(null));
+        create = ui.pill("New playlist", false, () -> newList(null));
         header.addView(create);
         page.addView(header);
-        back = ui.button("\u2039  All playlists", this::back);
-        page.addView(back);
-        status = ui.text("", 14, Ui.SOFT);
-        ui.pad(status, 2, 6);
+        ui.gap(page, 8);
+        back = ui.pill("\u2039  All playlists", false, this::back);
+        page.addView(back, Ui.WRAP, Ui.WRAP);
+        status = ui.text("", 13, Ui.SOFT);
         page.addView(status);
+        LinearLayout empty = ui.col();
+        empty.setBackground(ui.shape(Ui.PANEL, 18)); empty.setGravity(Gravity.CENTER);
+        ui.pad(empty, 20, 20);
+        ImageView mark = ui.marker(Glyph.Mark.PLAYLIST, 28, Ui.MINT);
+        mark.setBackground(ui.shape(0xff293f3b, 16));
+        empty.addView(mark, ui.dp(52), ui.dp(52)); ui.gap(empty, 10);
+        emptyTitle = ui.text("", 21, Ui.INK); emptyTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        emptyTitle.setGravity(Gravity.CENTER);
+        empty.addView(emptyTitle); ui.gap(empty, 4);
+        emptyDetail = ui.text("", 15, Ui.SOFT); emptyDetail.setGravity(Gravity.CENTER);
+        empty.addView(emptyDetail);
+        emptyScroll = new ScrollView(app);
+        emptyScroll.addView(empty); emptyScroll.setVisibility(View.GONE);
+        ui.fill(page, emptyScroll);
         list = new ListView(app);
         ui.fill(page, list);
     }
@@ -85,12 +106,12 @@ final class PlaylistsPage {
                 if (ticket != generation) return;
                 List<Ui.Row> rows = new ArrayList<>();
                 for (Playlists.Entry entry : entries) {
-                    rows.add(new Ui.Row(entry.name(), entry.count() + (entry.count() == 1 ? " track" : " tracks"), () -> {
+                    rows.add(new Ui.Row(entry.name(), entry.count() + (entry.count() == 1 ? " track" : " tracks"),
+                            "", Glyph.Mark.PLAYLIST, () -> {
                         id = entry.id(); name = entry.name(); refresh();
                     }, () -> delete(entry)));
                 }
-                status.setText(rows.isEmpty() ? "Create a playlist, then add tracks from Library." : "Your saved playlists");
-                ui.rows(list, rows);
+                display(rows, true);
             }, "Couldn't load playlists.");
         } else {
             long current = id;
@@ -105,33 +126,47 @@ final class PlaylistsPage {
                     if (t != null) queue.add(t);
                     Runnable more = () -> options(current, uri, index, uris.size());
                     rows.add(new Ui.Row(t == null ? "Unavailable track" : t.title(),
-                            t == null ? "Check the file and audio permissions" : t.artist(), () -> {
+                            t == null ? "Check the file and audio permissions" : t.artist(),
+                            t != null && t.duration() > 0 ? Track.time(t.duration()) : "", null, () -> {
                         if (t == null) more.run(); else app.player.play(queue, t);
                     }, more));
                 }
-                status.setText(rows.isEmpty() ? "Use a track's more button in Library to add it here." : "Tap a track to play this playlist.");
-                ui.rows(list, rows);
+                display(rows, false);
             }, "Couldn't load this playlist.");
         }
+    }
+    private void display(List<Ui.Row> rows, boolean all) {
+        emptyScroll.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+        list.setVisibility(rows.isEmpty() ? View.GONE : View.VISIBLE);
+        status.setVisibility(rows.isEmpty() ? View.GONE : View.VISIBLE);
+        if (rows.isEmpty()) {
+            emptyTitle.setText(all ? "No playlists yet" : "No tracks yet");
+            emptyDetail.setText(all ? "Tap New playlist, then add songs from Library."
+                    : "In Library, open a song's More options and choose this playlist.");
+        } else {
+            ui.status(status, rows.size() + (all ? " playlist" : " track") + (rows.size() == 1 ? "" : "s"), false);
+        }
+        ui.rows(list, rows);
     }
     void back() { id = -1; name = ""; refresh(); }
     void addTrack(Track track) {
         read(db::all, entries -> {
-            String[] choices = new String[entries.size() + 1];
-            for (int i = 0; i < entries.size(); i++) choices[i] = entries.get(i).name();
-            choices[entries.size()] = "+ New playlist";
-            new AlertDialog.Builder(app).setTitle("Add to playlist").setItems(choices, (d, which) -> {
-                if (which == entries.size()) { newList(track); return; }
-                Playlists.Entry dest = entries.get(which);
+            String[] choices = new String[entries.size() + 2];
+            choices[0] = "Song info & lyrics";
+            for (int i = 0; i < entries.size(); i++) choices[i + 1] = "Add to " + entries.get(i).name();
+            choices[choices.length - 1] = "+ New playlist";
+            new AlertDialog.Builder(app).setTitle(track.title()).setItems(choices, (d, which) -> {
+                if (which == 0) { app.songInfo(track.uri().toString()); return; }
+                if (which == choices.length - 1) { newList(track); return; }
+                Playlists.Entry dest = entries.get(which - 1);
                 change(() -> db.add(dest.id(), track.uri().toString()), "Track is already in this playlist.", "Added to " + dest.name());
             }).setNegativeButton("Cancel", null).show();
         }, "Couldn't load playlists.");
     }
     private void newList(Track first) {
-        EditText input = new EditText(app);
-        input.setSingleLine();
-        input.setHint("Playlist name");
-        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("New playlist").setView(input)
+        EditText input = ui.field("Playlist name");
+        LinearLayout form = ui.col(); ui.pad(form, 20, 8); form.addView(input);
+        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("New playlist").setView(form)
                 .setPositiveButton("Create", null).setNegativeButton("Cancel", null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {

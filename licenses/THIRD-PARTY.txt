@@ -2,7 +2,8 @@ akula.fm - third-party notices
 
 The GPLv3 grant for akula.fm does not replace its dependencies' original
 licenses. See licenses/native/ in the APK for the notices of the source-built
-Python, yt-dlp, FFmpeg, their dependencies and Android compiler runtime.
+Python, yt-dlp, the local JavaScript runtime, FFmpeg, their dependencies
+and the Android compiler runtime.
 No Seal application, youtubedl-android AAR or Termux package is included.
 The following JVM libraries use the Apache License, Version 2.0 (see Apache-2.0.txt):
 

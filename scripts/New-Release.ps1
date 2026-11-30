@@ -3,21 +3,22 @@ param(
     [Parameter(Mandatory)][string]$KeyStore,
     [Parameter(Mandatory)][string]$PublicCertificate,
     [string]$KeyAlias = 'akula-fm',
-    [string]$NativeSources
+    [string]$NativeSources,
+    [string]$SourceRoot
 )
 
 $ErrorActionPreference = 'Stop'
-function Get-Sha256([string]$File) {
-    $hash = [Security.Cryptography.SHA256]::Create()
-    $stream = [IO.File]::OpenRead($File)
-    try { [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
-    finally { $stream.Dispose(); $hash.Dispose() }
-}
+. (Join-Path $PSScriptRoot 'ReleaseFiles.ps1')
 
-$root = Split-Path $PSScriptRoot -Parent
+$toolRoot = Split-Path $PSScriptRoot -Parent
+$root = if ($SourceRoot) { (Get-Item -LiteralPath $SourceRoot).FullName } else { $toolRoot }
+$prefix = git -C $root rev-parse --show-prefix
+if ($LASTEXITCODE -ne 0 -or $prefix) { throw 'SourceRoot must be the top level of its own Git worktree.' }
 $store = (Get-Item -LiteralPath $KeyStore).FullName
-if ($store.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Keep the release keystore outside the repository.'
+foreach ($checkout in @($root, $toolRoot)) {
+    if ($store.StartsWith($checkout + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Keep the release keystore outside the repository.'
+    }
 }
 $certPath = (Get-Item -LiteralPath $PublicCertificate).FullName
 if ([Security.Cryptography.X509Certificates.X509Certificate2]::GetCertContentType($certPath) -ne 'Cert') {
@@ -34,7 +35,7 @@ $nativeZip = if ($NativeSources) { (Get-Item -LiteralPath $NativeSources).FullNa
 Push-Location -LiteralPath $root
 try {
     $changes = git status --porcelain --untracked-files=all
-    if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Release builds require a clean, committed source tree.' }
+    if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Release builds require a clean source tree. Use -SourceRoot for a separate checkout of the release tag.' }
     $head = git rev-parse --verify HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Could not identify the source commit.' }
     & .\gradlew.bat --no-daemon :app:assembleRelease :app:releaseDependencySources
@@ -52,12 +53,14 @@ try {
     $tagCommit = git rev-parse --verify "refs/tags/v${version}^{commit}"
     if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $head) { throw "Tag v$version must point to the release commit." }
     $unsigned = Join-Path $apkDir $meta.elements[0].outputFile
-    & (Join-Path $PSScriptRoot 'Test-ReleaseSources.ps1') -Apk $unsigned -NativeSources $nativeZip
+    & (Join-Path $root 'scripts\Test-ReleaseSources.ps1') -Apk $unsigned -NativeSources $nativeZip
 
-    $out = Join-Path $root 'build\distributions'
+    $out = Join-Path $toolRoot 'build\distributions'
     $dest = Join-Path $out "v$version"
     if (Test-Path -LiteralPath $dest) { throw "Refusing to overwrite $dest." }
     $stage = (New-Item -Type Directory -Path (Join-Path $out ('.staging-' + [guid]::NewGuid())) -Force).FullName
+    $signedAndVerified = $false
+    $delivered = $false
     try {
         $apk = Join-Path $stage "akula.fm-$version.apk"
         & $signer sign --ks $store --ks-key-alias $KeyAlias --v4-signing-enabled false --out $apk $unsigned
@@ -71,19 +74,32 @@ try {
         if ($signers.Count -ne 1 -or $signers[0].Matches[0].Groups[1].Value -ne $pin) {
             throw 'APK signer does not match the expected public release certificate.'
         }
+        $signedAndVerified = $true
 
         $source = Join-Path $stage "akula.fm-$version-source.zip"
         git archive --format=zip "--output=$source" $head
         if ($LASTEXITCODE -ne 0) { throw 'Could not archive the exact release source.' }
         Copy-Item -LiteralPath 'app\build\distributions\dependency-sources.zip', 'LICENSE' -Destination $stage
         if ($NativeSources) { Copy-Item -LiteralPath $nativeZip -Destination (Join-Path $stage 'native-sources.zip') }
+        $hashes = [ordered]@{}
         $sums = Get-ChildItem -LiteralPath $stage -File | Sort-Object Name | ForEach-Object {
-            '{0}  {1}' -f (Get-Sha256 $_.FullName), $_.Name
+            $hashes[$_.Name] = Get-Sha256 $_.FullName
+            '{0}  {1}' -f $hashes[$_.Name], $_.Name
         }
-        [IO.File]::WriteAllLines((Join-Path $stage 'SHA256SUMS'), [string[]]$sums, [Text.Encoding]::ASCII)
-        [IO.Directory]::Move($stage, $dest)
+        $manifest = Join-Path $stage 'SHA256SUMS'
+        [IO.File]::WriteAllLines($manifest, [string[]]$sums, [Text.Encoding]::ASCII)
+        $hashes['SHA256SUMS'] = Get-Sha256 $manifest
+        Copy-VerifiedReleaseFiles $stage $dest $hashes
+        $delivered = $true
         Write-Host "Verified release: $dest`nSigner SHA-256: $pin"
     } finally {
-        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        if ($signedAndVerified -and !$delivered) {
+            Write-Warning "Release staging did not finish. The verified signed APK was retained at $apk. Do not publish the incomplete release."
+        } elseif (Test-Path -LiteralPath $stage) {
+            try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction Stop }
+            catch [UnauthorizedAccessException], [IO.IOException] {
+                Write-Warning "Could not clean temporary directory ${stage}: $($_.Exception.Message)"
+            }
+        }
     }
 } finally { Pop-Location; $cert.Dispose() }
