@@ -4,8 +4,10 @@ import android.graphics.Color;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.Gravity;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -18,7 +20,8 @@ final class LibraryPage {
     private final MainActivity app;
     private final Ui ui;
     private final Button[] filters = new Button[3];
-    private final Button permission, back, setup;
+    private final Button permission, back, allowDevice;
+    private final LinearLayout welcome;
     private final TextView info;
     private final EditText search;
     private final ListView list;
@@ -62,8 +65,6 @@ final class LibraryPage {
             ui.grow(modes, filters[i]);
         }
         controls.addView(modes);
-        setup = ui.pill("Set up automatic song info", false, app::lookupSettings);
-        controls.addView(setup, Ui.WRAP, Ui.WRAP);
         back = ui.pill("", false, this::back);
         controls.addView(back, Ui.WRAP, Ui.WRAP);
         permission = ui.pill("Allow device audio", false, app::requestAudio);
@@ -71,10 +72,26 @@ final class LibraryPage {
         info = ui.text("", 13, Ui.SOFT);
         controls.addView(info);
         list = new ListView(app);
+        welcome = ui.col();
+        welcome.setGravity(Gravity.CENTER);
+        ui.pad(welcome, 24, 24);
+        allowDevice = ui.pill("Allow device audio", true, app::requestAudio);
+        allowDevice.setTextSize(18);
+        allowDevice.setMinHeight(ui.dp(56));
+        ui.pad(allowDevice, 32, 12);
+        welcome.addView(allowDevice, Ui.WRAP, Ui.WRAP);
+        ui.gap(welcome, 16);
+        TextView start = ui.text("Allow audio access or choose a music folder to get started.", 15, Ui.SOFT);
+        start.setGravity(Gravity.CENTER);
+        welcome.addView(start);
+        welcome.setVisibility(View.GONE);
+        FrameLayout results = new FrameLayout(app);
+        results.addView(list, Ui.MATCH, Ui.MATCH);
+        results.addView(welcome, Ui.MATCH, Ui.MATCH);
         if (split) {
             list.setContentDescription("Library results");
-            page.addView(list, new LinearLayout.LayoutParams(0, Ui.MATCH, .57f));
-        } else ui.fill(page, list);
+            page.addView(results, new LinearLayout.LayoutParams(0, Ui.MATCH, .57f));
+        } else ui.fill(page, results);
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             public void onTextChanged(CharSequence s, int start, int before, int count) { render(); }
@@ -120,8 +137,11 @@ final class LibraryPage {
         back.setVisibility(group.isEmpty() ? View.GONE : View.VISIBLE);
         back.setText(app.getString(R.string.group_back, selected != null ? selected.name() : mode == 1 ? "Artists" : "Albums"));
         back.setContentDescription("Back to " + (mode == 1 ? "artists" : "albums"));
-        permission.setVisibility(app.canReadAudio() ? View.GONE : View.VISIBLE);
-        setup.setVisibility(app.lookupNotConfigured() ? View.VISIBLE : View.GONE);
+        boolean welcoming = !app.canReadAudio() && scan.tracks().isEmpty() && scan.warning().isEmpty();
+        welcome.setVisibility(welcoming ? View.VISIBLE : View.GONE);
+        list.setVisibility(welcoming ? View.GONE : View.VISIBLE);
+        info.setVisibility(welcoming ? View.GONE : View.VISIBLE);
+        permission.setVisibility(app.canReadAudio() || welcoming ? View.GONE : View.VISIBLE);
         List<Ui.Row> rows = new ArrayList<>();
         if (grouped) {
             for (Library.Group g : groups) {

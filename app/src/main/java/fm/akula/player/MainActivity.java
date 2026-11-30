@@ -93,7 +93,7 @@ public final class MainActivity extends ComponentActivity {
         super.onCreate(state);
         getOnBackPressedDispatcher().addCallback(this, backCallback);
         prefs = getSharedPreferences("library", MODE_PRIVATE);
-        lookupMode = prefs.getInt("autoLookupMode", 0);
+        lookupMode = prefs.getInt("autoLookupMode", LOOKUP_WITH_LYRICS);
         ui = new Ui(this);
         credits = new TrackCredits(this);
         autoLibrary = new AutoLibrary(this, credits, this::creditsChanged, this::lyricsChanged, this::lookupFailed,
@@ -227,7 +227,6 @@ public final class MainActivity extends ComponentActivity {
         return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
     }
     boolean canReadAudio() { return checkSelfPermission(permission()) == PackageManager.PERMISSION_GRANTED; }
-    boolean lookupNotConfigured() { return lookupMode == 0; }
     boolean identificationEnabled() { return lookupMode == LOOKUP_CREDITS || lookupMode == LOOKUP_WITH_LYRICS; }
     String lookupWarning() { return lookupWarning; }
 
@@ -239,7 +238,7 @@ public final class MainActivity extends ComponentActivity {
                 + "Audio files, folder paths, playlists and your YouTube key are never sent.", 15, Ui.INK));
         CheckBox identify = new CheckBox(this);
         identify.setText("Automatically identify recordings"); identify.setTextColor(Ui.INK);
-        identify.setChecked(lookupNotConfigured() || identificationEnabled());
+        identify.setChecked(identificationEnabled());
         form.addView(identify); ui.gap(form, 6);
         CheckBox lyrics = new CheckBox(this);
         lyrics.setText("Fetch online lyrics I have permission to save and display"); lyrics.setTextColor(Ui.INK);

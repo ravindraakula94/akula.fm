@@ -1,5 +1,7 @@
 # akula.fm
 
+For a screen-by-screen inventory of the released app, see the [UI feature checklist](#ui-feature-checklist).
+
 Building `assembleRelease` produces an unsigned APK; it does not publish
 a GitHub release. The source-built Android Python and FFmpeg runtime ships
 with its matching sources and notices.
@@ -14,6 +16,142 @@ The test APK is **akula.fm Preview** (`fm.akula.player.preview`). It
 installs beside the stable player without replacing it or clearing its
 playlists. The two apps have separate settings, so set up the preview's key
 once and use the package name and signing SHA-1 displayed in that app.
+
+## UI feature checklist
+
+These are **shipped features in v0.5.0**, not a roadmap. Tick a box to shortlist
+that item for removal; an empty box does **not** mean the feature is missing.
+Use the IDs to distinguish a shortcut from the feature it opens. For example,
+`PLAY-09` is the **Song info & lyrics** button in Now Playing, `LIB-09` opens
+the same dialog from Library, and `CARD-04` is the separate **Artwork / Lyrics**
+switch. They can be reviewed independently.
+
+### Navigation and layout
+
+- [ ] `NAV-01` Show the wave icon, **akula.fm** wordmark and **LOCAL PLAYER** header in the mint-and-charcoal theme when space permits.
+- [ ] `NAV-02` Switch between **Library**, **Playlists** and **Discover** using labeled bottom tabs; highlight the selected tab.
+- [ ] `NAV-03` Keep the mini-player above the tabs in portrait; place it beside them in short landscape layouts.
+- [ ] `NAV-04` Hide the brand header and bottom dock while the keyboard is open to give the input and results more room.
+- [ ] `NAV-05` Restore the selected tab, Library filter/group, open playlist and Discover query when Android recreates the screen.
+- [ ] `NAV-06` Adapt to large text and short screens with scrolling content; in landscape Library, controls and results scroll separately.
+- [ ] `NAV-07` Give screen readers labeled controls, headings, tab positions, playback states and a defined focus order. Support keyboard or accessibility actions on the seek bar.
+
+### Library: audio access and folders
+
+- [ ] `SRC-01` **Allow device audio** is a highlighted button centered on the first-open Library, with the "Allow audio access or choose a music folder to get started." message below it. It requests Android permission to browse device music. A selected folder and the app's own imports can still be used without broad access.
+- [ ] `SRC-02` Offer **App settings** when Android will no longer show the audio permission prompt.
+- [ ] `SRC-03` **Folders** opens **Music folders**, explains which locations Android indexes, and shows the current extra folder or **None**.
+- [ ] `SRC-04` **Choose folder** opens Android's folder picker to add or replace one extra music folder, including its subfolders.
+- [ ] `SRC-05` **Remove folder** stops using the extra folder without deleting its audio files.
+- [ ] `SRC-06` **Refresh** rescans the library on demand.
+- [ ] `SRC-07` Update the list on return to the app and as media changes while it is open. A song found through both the folder and Android's index appears only once.
+
+### Library: browsing and playback
+
+- [ ] `LIB-01` **Songs** lists playable local tracks, including songs with no confirmed artist or album.
+- [ ] `LIB-02` Show numbered song rows with title, artist (or **Artist not tagged**), album when known, and duration when available.
+- [ ] `LIB-03` **Filter songs, artists or albums** narrows the current view as you type.
+- [ ] `LIB-04` Tap a song to play it and use the current filtered list or open group as the playback queue.
+- [ ] `LIB-05` **Artists** groups confirmed songs under each credited performer. Tap an artist to see their tracks.
+- [ ] `LIB-06` **Albums** groups confirmed songs by release, including film soundtracks and compilations. Rows show the album credit and track count.
+- [ ] `LIB-07` Return from an artist or album to its list with the in-page back button or Android Back.
+- [ ] `LIB-08` Show track/artist/album counts, scanning status, permission or lookup warnings, and distinct empty, unconfirmed and no-match messages.
+- [ ] `LIB-09` Open **Song info & lyrics** for a song from its **More options** menu, without playing it. The same menu also offers the playlist actions `LIST-04` and `LIST-05`.
+
+### Library: automatic song info
+
+Automatic identification and online lyrics are **on by default**; there is no setup card. A choice saved earlier is kept.
+
+- [ ] `AUTO-01` Reopen **Automatic song info settings** from the Library header at any time. The dialog explains what is sent and offers **Save** or **Cancel**.
+- [ ] `AUTO-02` **Automatically identify recordings** (on by default) checks existing and newly added songs against Apple's catalog while the app is open. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs. Existing manual choices are respected.
+- [ ] `AUTO-03` **Fetch online lyrics I have permission to save and display** (on by default) separately enables LRCLIB for confirmed recordings. It requires identification to be on, not a YouTube key. With identification on but online lyrics off, embedded lyrics can still appear on the card.
+
+### Playlists
+
+- [ ] `LIST-01` Browse saved playlists by name with track counts. An empty collection shows **No playlists yet** and how to start.
+- [ ] `LIST-02` **New playlist** creates a named playlist. The dialog reports empty or duplicate names.
+- [ ] `LIST-03` Open a playlist to see its ordered tracks, or **No tracks yet** with instructions. Use **All playlists** or Android Back to return.
+- [ ] `LIST-04` From a Library song's **More options**, choose **Add to [playlist]**; the app reports if the song is already there.
+- [ ] `LIST-05` From that same song menu, **+ New playlist** creates a playlist with the selected song as its first entry.
+- [ ] `LIST-06` Tap a playlist track to start playing the available tracks in playlist order.
+- [ ] `LIST-07` Keep missing entries visible as **Unavailable track**, with a file/permissions hint and access to their options.
+- [ ] `LIST-08` **Move up** or **Move down** reorders a track by one position; only valid directions are offered.
+- [ ] `LIST-09` **Remove from playlist** removes one entry without deleting its audio.
+- [ ] `LIST-10` A playlist's **More options** opens a delete confirmation; **Delete** removes the playlist, not its audio files.
+
+### Mini-player and Now Playing
+
+- [ ] `MINI-01` Show the current title, artist and a small cover across tabs. The small cover is hidden in some compact layouts.
+- [ ] `MINI-02` Play or pause directly in the mini-player without opening the sheet.
+- [ ] `MINI-03` Tap the song summary to expand **Now Playing**. With no song selected, show **Nothing playing** and disable the controls.
+- [ ] `PLAY-01` Show the expanded listening sheet with cover, title, artist and album when known; collapse it with **Close now playing** without stopping the music.
+- [ ] `PLAY-02` Show separate elapsed and total times as the song plays; show `--:--` when duration is unknown.
+- [ ] `PLAY-03` Drag the playback-position slider to seek, with a time preview. Disable seeking for tracks that cannot seek.
+- [ ] `PLAY-04` Use the main **Play / Pause** button; playing again after playback ends restarts it.
+- [ ] `PLAY-05` Use **Previous track** and **Next track** when available.
+- [ ] `PLAY-06` Toggle **Shuffle** and remember the choice for later playback sessions.
+- [ ] `PLAY-07` Cycle **Repeat off → Repeat all → Repeat one** and remember the choice.
+- [ ] `PLAY-08` Report player connection or file playback failures instead of leaving an unresponsive control without explanation.
+- [ ] `PLAY-09` Open the separate **Song info & lyrics** dialog for the currently playing track. This is not the inline lyrics reader below.
+
+### Artwork and inline lyrics on the player card
+
+- [ ] `CARD-01` Display embedded album art from a local audio file in the mini-player and expanded sheet.
+- [ ] `CARD-02` Remember a downloaded video's thumbnail when available and use it as that track's cover during offline playback.
+- [ ] `CARD-03` Show the illustrated record sleeve when neither a saved thumbnail nor embedded art is available.
+- [ ] `CARD-04` Show **Artwork / Lyrics** on the expanded card only when usable words are ready for the confirmed recording. Otherwise show artwork without a switch.
+- [ ] `CARD-05` Read scrollable plain lyrics and their source in place of the cover; switch back to artwork without interrupting playback. There is no karaoke highlighting.
+- [ ] `CARD-06` Prefer original words in Latin letters for non-English recordings; label automatic romanization when used. Reuse saved lyrics locally on later plays.
+- [ ] `CARD-07` Open the sheet on artwork and reset to artwork on a track change. Refreshing an unchanged lyric does not reset its reading position.
+
+### Manual Song info & lyrics dialog
+
+This dialog has two entry points (`LIB-09`, `PLAY-09`). Its manual searches
+are separate from both automatic identification (`AUTO-02`) and the inline reader (`CARD-04`).
+
+- [ ] `INFO-01` Show title, artist, album and available duration with an **On device**, **Apple Music match** or **MusicBrainz match** label.
+- [ ] `INFO-02` **Find recording / Change recording** opens a manual MusicBrainz search with an editable song title and optional artist.
+- [ ] `INFO-03` Compare search results by recording, artist, release and duration; edit the search or return to the song when there is no match.
+- [ ] `INFO-04` **Use this recording** confirms a local override for Library, Playlists and Now Playing without modifying the audio file.
+- [ ] `INFO-05` Open the matched recording on **Apple Music** or **MusicBrainz**, depending on its source.
+- [ ] `INFO-06` **Use original file details** offers **Restore file details** or **Keep match**. Restoring leaves the file out of automatic matching until it changes; the user can still match it manually.
+- [ ] `INFO-07` **Lyrics** opens a separate lookup menu, even when the playing card has no inline lyrics.
+- [ ] `INFO-08` **Read lyrics from file** shows supported embedded lyrics offline as selectable text, or explains that no supported tag was found.
+- [ ] `INFO-09` **Find lyrics on Wikisource** searches an editable title and lets the user choose a historical edition or revise the search.
+- [ ] `INFO-10` Read an eligible public-domain edition in the dialog with line breaks and attribution; **Open source edition** opens the original page.
+- [ ] `INFO-11` **Find linked lyrics pages** lists external lyrics sites for a MusicBrainz-matched recording. Unmatched or Apple-matched songs instead offer **Find recording**.
+- [ ] `INFO-12` Show waiting, no-result and error states for manual lookups, with a way back; **Close** dismisses the dialog.
+
+### Discover: YouTube key setup
+
+- [ ] `KEY-01` With no saved key, show a one-time setup card with three Google Cloud steps and a reminder that pasting a media link needs no key.
+- [ ] `KEY-02` **Set up API key** opens the key dialog. Submitting a text search without a key also opens it and resumes that search after saving.
+- [ ] `KEY-03` **Enable YouTube Data API v3** and **Open Google Cloud credentials** open the corresponding Google Cloud pages.
+- [ ] `KEY-04` Show the installed app's package name and signing fingerprint for Android key restrictions; **Copy SHA-1** copies the public fingerprint.
+- [ ] `KEY-05` Enter a key in a masked field, validate it, and **Save** it on this device. A saved key hides the onboarding card and survives updates.
+- [ ] `KEY-06` **Manage YouTube API key** in the Discover header lets the user replace or **Remove key**; removal brings onboarding back.
+
+### Discover: search and downloads
+
+- [ ] `DISC-01` Type a music-video search and submit it with **Search** or the keyboard search action.
+- [ ] `DISC-02` Show searching status, result counts, no-result messages and search errors; flag empty input or invalid links in the field.
+- [ ] `DISC-03` Show each result's wide thumbnail, video title and channel; use a placeholder when the image is unavailable.
+- [ ] `DISC-04` Tap anywhere on a result to see two actions: **Open YouTube** and **Download**. Neither is a standalone button on the result row.
+- [ ] `DISC-05` **Open YouTube** hands the selected video to a compatible app or browser.
+- [ ] `DISC-06` **Download** saves the best available audio inside the app, extracting it from video when needed. No format picker, second confirmation or separate downloader app is required for a YouTube result.
+- [ ] `DISC-07` Paste a single YouTube video link without an API key to get the same **Open YouTube / Download** choices.
+- [ ] `DISC-08` Paste a direct HTTPS media-file link without a key. Unlike a YouTube result, it shows **Save audio?** with the source host, destination and **Save audio / Cancel**.
+- [ ] `DISC-09` Show download/extraction status, cancellation or failure, and a message if another download is already running.
+- [ ] `DISC-10` On success, show the saved filename and `Music/akula.fm` destination, then refresh Library so the song can be played.
+
+### Android playback surfaces
+
+- [ ] `SYS-01` Continue playing when leaving the app or locking the phone.
+- [ ] `SYS-02` Control playback through Android's media notification or lock screen; Android determines which media controls appear.
+- [ ] `SYS-03` Return to the app from the system media notification.
+- [ ] `SYS-04` Respond to audio-focus changes and pause when headphones are disconnected rather than unexpectedly playing through the speaker.
+
+## Usage notes
 
 ### Visual previews
 
@@ -51,9 +189,10 @@ Choose an edition: a historical text is not necessarily the wording of a particu
 recording. For a matched song, **Find linked lyrics pages** can open sources
 catalogued by MusicBrainz. Not every song has a text or a linked page.
 
-Neither lookup requires a YouTube key. Scanning and playback do not send your
-library to these providers: only the title/artist, title, or public recording/edition identifier
-needed for the lookup you select is sent. No audio files are uploaded.
+These manual lookups do not need a YouTube key. They send the title, artist,
+or public recording/edition identifier needed for the action you select.
+Automatic song identification and online lyrics are on by default and can be changed from the Library header's [automatic song info settings](#library-automatic-song-info).
+No audio files are uploaded by these lookups.
 
 ### Discover
 
