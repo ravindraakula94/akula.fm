@@ -126,7 +126,7 @@ public class LibraryInfoTest {
         String id = "ad0efba7-4e8d-4ec3-9204-4137aac78760", group = "12c75ad3-1769-4c80-b751-f80f52cc7ba6";
         try {
             Track source = store.apply(unindexed).tracks().get(0);
-            store.save(source, new MusicBrainz.Match(id, "Verified", "Artist A & Band, Inc.", Arrays.asList("Artist A","Band, Inc."),
+            store.save(source, new RecordingMatcher.Match(id, "Verified", "Artist A & Band, Inc.", Arrays.asList("Artist A","Band, Inc."),
                     "The Album", "Various Artists", group, 46_000));
             TrackCredits reopened = new TrackCredits(context());
             Library.Scan corrected = reopened.apply(indexedScan);

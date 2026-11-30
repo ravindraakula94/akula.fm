@@ -18,7 +18,7 @@ import org.json.JSONObject;
 
 final class AutoLyrics {
     record Text(String body, String source) {}
-    private record Candidate(Text text, boolean latin, double distance) {}
+    private record Candidate(Text text, boolean latin, boolean timed, double distance) {}
     private static final int RESPONSE_LIMIT = 2 * 1024 * 1024, TEXT_LIMIT = 96 * 1024;
     private static final String API = "https://lrclib.net/api/";
     private static final Pattern TIME = Pattern.compile("(?m)^(?:\\s*\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?\\])+[\\t ]*");
@@ -28,18 +28,16 @@ final class AutoLyrics {
     private static long lastRequest;
     private AutoLyrics() {}
 
-    static Text lookup(Context context, Track confirmed, boolean onlineLyrics) throws IOException, InterruptedException {
+    static Text lookup(Context context, Track confirmed) throws IOException, InterruptedException {
         String local = "";
         IOException localFailure = null;
         try { local = clean(FileLyrics.read(context, confirmed.uri())); }
         catch (IOException e) {
-            if (!onlineLyrics) throw e;
             localFailure = e;
             Log.w("AkulaLyrics", "Embedded lyrics could not be read; checking the authorized online source.");
         }
         if (!local.isEmpty() && latin(local)) return new Text(local, "Embedded lyrics");
         Text localFallback = romanize(local, "Embedded lyrics");
-        if (!onlineLyrics) return localFallback;
         try {
             Text remote = online(confirmed);
             if (remote != null) return remote;
@@ -52,15 +50,13 @@ final class AutoLyrics {
     }
 
     static Text online(Track song) throws IOException, InterruptedException {
-        if (!field(song.title()) || !field(song.artist()) || !field(song.album()) || song.duration() <= 0
+        if (!field(song.title()) || !field(song.artist()) || !field(song.album())
                 || Library.credit(song.artist()).isEmpty() || Library.albumName(song.album()).isEmpty()) return null;
-        Uri.Builder exact = query("get-cached", song.title(), song.artist()).appendQueryParameter("album_name", song.album())
-                .appendQueryParameter("duration", Long.toString(Math.round(song.duration() / 1000.0)));
-        slot();
-        JSONObject hit = CatalogHttp.getOptional(exact.build().toString(), RESPONSE_LIMIT);
         ArrayList<Candidate> found = new ArrayList<>();
-        collect(found, hit, song);
-        if (!found.isEmpty() && found.get(0).latin()) return found.get(0).text();
+        if (song.duration() > 0) {
+            collect(found, exact(song, true), song);
+            if (timedLatin(found)) return choose(found);
+        }
         for (String title : spellings(song.title())) {
             for (boolean albumScoped : new boolean[]{true, false}) {
                 Uri.Builder search = query("search", title, song.artist());
@@ -68,11 +64,18 @@ final class AutoLyrics {
                 slot();
                 JSONArray rows = CatalogHttp.getArray(search.build().toString(), RESPONSE_LIMIT);
                 for (int i = 0; i < Math.min(rows.length(), 30); i++) collect(found, rows.optJSONObject(i), song);
-                if (hasLatin(found)) return best(found, true);
+                if (timedLatin(found)) return choose(found);
             }
         }
-        Text nativeText = best(found, false);
-        return nativeText == null ? null : romanize(nativeText.body(), nativeText.source());
+        if (found.isEmpty()) collect(found, exact(song, false), song);
+        return choose(found);
+    }
+
+    private static JSONObject exact(Track song, boolean withLength) throws IOException, InterruptedException {
+        Uri.Builder get = query("get", song.title(), song.artist()).appendQueryParameter("album_name", song.album());
+        if (withLength) get.appendQueryParameter("duration", Long.toString(Math.round(song.duration() / 1000.0)));
+        slot();
+        return CatalogHttp.getOptional(get.build().toString(), RESPONSE_LIMIT);
     }
 
     private static Uri.Builder query(String endpoint, String title, String artist) {
@@ -113,26 +116,37 @@ final class AutoLyrics {
                 || "translation".equalsIgnoreCase(String.valueOf(type)) || TRANSLATION.matcher(String.valueOf(type)).find()
                 || !key(song.title()).equals(key(value(row, "trackName"))) || !key(song.artist()).equals(key(value(row, "artistName")))
                 || !album(song.album()).equals(album(value(row, "albumName")))) return;
-        double duration = row.optDouble("duration", -1), distance = Math.abs(duration - song.duration() / 1000.0);
-        if (!(duration > 0 && distance <= 2)) return;
+        double duration = row.optDouble("duration", -1);
+        boolean known = duration > 0 && song.duration() > 0;
+        double distance = known ? Math.abs(duration - song.duration() / 1000.0) : Double.MAX_VALUE;
         String body = clean(value(row, "plainLyrics"));
         if (body.isEmpty()) body = clean(value(row, "syncedLyrics"));
-        if (!body.isEmpty()) found.add(new Candidate(new Text(body, "LRCLIB"), latin(body), distance));
+        if (!body.isEmpty()) found.add(new Candidate(new Text(body, "LRCLIB"), latin(body), distance <= 2, distance));
     }
     static Text select(Track song, JSONArray rows) {
         List<Candidate> candidates = new ArrayList<>();
         for (int i = 0; i < rows.length(); i++) collect(candidates, rows.optJSONObject(i), song);
-        return best(candidates, hasLatin(candidates));
+        return choose(candidates);
     }
-    private static boolean hasLatin(List<Candidate> found) {
-        for (Candidate c : found) if (c.latin) return true;
+    private static boolean timedLatin(List<Candidate> found) {
+        for (Candidate c : found) if (c.timed && c.latin) return true;
         return false;
     }
-    private static Text best(List<Candidate> candidates, boolean wantLatin) {
+    /** Words from a record of the same length win; another edit of the same title, artist and album is the fallback. */
+    private static Text choose(List<Candidate> found) {
+        for (boolean timed : new boolean[]{true, false})
+            for (boolean latin : new boolean[]{true, false}) {
+                if (found.stream().noneMatch(c -> c.timed == timed && c.latin == latin)) continue;
+                Text text = best(found, timed, latin);
+                return text == null || latin ? text : romanize(text.body(), text.source());
+            }
+        return null;
+    }
+    private static Text best(List<Candidate> candidates, boolean timed, boolean latin) {
         Candidate best = null;
         boolean conflict = false;
         for (Candidate c : candidates) {
-            if (c.latin != wantLatin) continue;
+            if (c.timed != timed || c.latin != latin) continue;
             if (best == null || c.distance < best.distance) { best = c; conflict = false; }
             else if (c.distance == best.distance && !key(c.text.body()).equals(key(best.text.body()))) conflict = true;
         }

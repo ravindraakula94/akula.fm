@@ -20,10 +20,8 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.ComponentActivity;
@@ -43,7 +41,6 @@ public final class MainActivity extends ComponentActivity {
     private static final int AUDIO_REQUEST = 10, FOLDER_REQUEST = 11;
     private static final String[] DESTINATIONS = {"Library", "Playlists", "Discover"};
     private static final String CREDIT_WARNING = "Couldn't read saved song details. Showing the original file details.";
-    private static final int LOOKUP_OFF = 1, LOOKUP_CREDITS = 2, LOOKUP_WITH_LYRICS = 3;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService disk = Executors.newSingleThreadExecutor();
     private final ContentObserver observer = new ContentObserver(main) {
@@ -77,9 +74,7 @@ public final class MainActivity extends ComponentActivity {
     private Library.Scan lastRawScan;
     private final Runnable republishCredits = this::applyLastScan;
     private boolean creditsDirty;
-    private int lookupMode;
     private String lookupWarning = "";
-    private SongInfo songInfo;
     private final View[] screens = new View[DESTINATIONS.length];
     private final Button[] tabs = new Button[DESTINATIONS.length];
     private int tab;
@@ -93,12 +88,10 @@ public final class MainActivity extends ComponentActivity {
         super.onCreate(state);
         getOnBackPressedDispatcher().addCallback(this, backCallback);
         prefs = getSharedPreferences("library", MODE_PRIVATE);
-        lookupMode = prefs.getInt("autoLookupMode", LOOKUP_WITH_LYRICS);
         ui = new Ui(this);
         credits = new TrackCredits(this);
         autoLibrary = new AutoLibrary(this, credits, this::creditsChanged, this::lyricsChanged, this::lookupFailed,
-                RecordingMatcher::identify, (track, online) -> AutoLyrics.lookup(getApplicationContext(), lyricQuery(track), online));
-        songInfo = new SongInfo(this, ui, credits);
+                RecordingMatcher::identify, track -> AutoLyrics.lookup(getApplicationContext(), lyricQuery(track)));
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         boolean compact = ui.shortLandscape();
         LinearLayout root = ui.col();
@@ -216,7 +209,6 @@ public final class MainActivity extends ComponentActivity {
     }
     @Override protected void onDestroy() {
         autoLibrary.close();
-        songInfo.close();
         discover.close();
         player.artwork.close();
         playlists.close();
@@ -227,46 +219,10 @@ public final class MainActivity extends ComponentActivity {
         return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
     }
     boolean canReadAudio() { return checkSelfPermission(permission()) == PackageManager.PERMISSION_GRANTED; }
-    boolean identificationEnabled() { return lookupMode == LOOKUP_CREDITS || lookupMode == LOOKUP_WITH_LYRICS; }
     String lookupWarning() { return lookupWarning; }
 
-    void lookupSettings() {
-        LinearLayout form = ui.col(); ui.pad(form, 20, 10);
-        form.addView(ui.text("Identify new songs and check the existing library while the app is open. "
-                + "Apple receives recording search terms such as song title, artist and film. "
-                + "MusicBrainz is used only if you choose a manual search. "
-                + "Audio files, folder paths, playlists and your YouTube key are never sent.", 15, Ui.INK));
-        CheckBox identify = new CheckBox(this);
-        identify.setText("Automatically identify recordings"); identify.setTextColor(Ui.INK);
-        identify.setChecked(identificationEnabled());
-        form.addView(identify); ui.gap(form, 6);
-        CheckBox lyrics = new CheckBox(this);
-        lyrics.setText("Fetch online lyrics I have permission to save and display"); lyrics.setTextColor(Ui.INK);
-        lyrics.setChecked(lookupMode == LOOKUP_WITH_LYRICS); lyrics.setEnabled(identify.isChecked());
-        form.addView(lyrics);
-        form.addView(ui.text("Embedded lyrics need no lyrics service. If enabled, LRCLIB also receives the "
-                + "confirmed title, artist, album and duration. Available sing-along text is stored in this app.", 14, Ui.SOFT));
-        identify.setOnCheckedChangeListener((button, checked) -> {
-            lyrics.setEnabled(checked);
-            if (!checked) lyrics.setChecked(false);
-        });
-        ScrollView scroll = new ScrollView(this); scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle("Automatic song info").setView(scroll).setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (d, w) -> {
-                    int next = !identify.isChecked() ? LOOKUP_OFF : lyrics.isChecked() ? LOOKUP_WITH_LYRICS : LOOKUP_CREDITS;
-                    if (next != lookupMode) {
-                        autoLibrary.pause();
-                        lookupMode = next;
-                        prefs.edit().putInt("autoLookupMode", next).apply();
-                        player.refreshLyrics();
-                    }
-                    lookupWarning = "";
-                    library.render(); refresh();
-                }).show();
-    }
-
     private void lookupFailed(String text) {
-        if (!started || !identificationEnabled() || text.equals(lookupWarning)) return;
+        if (!started || text.equals(lookupWarning)) return;
         lookupWarning = text;
         library.render();
     }
@@ -275,7 +231,7 @@ public final class MainActivity extends ComponentActivity {
     }
     AutoLyrics.Text lyricsFor(String mediaId) {
         Track track = trackFor(mediaId);
-        if (!identificationEnabled() || track == null) return null;
+        if (track == null) return null;
         String id = credits.recordingId(track);
         return id.isEmpty() ? null : autoLibrary.lyrics(track, id);
     }
@@ -414,7 +370,7 @@ public final class MainActivity extends ComponentActivity {
             playlists.library(byUri);
             library.update(result, false);
             player.refreshMetadata();
-            if (!failedCredits && identificationEnabled()) autoLibrary.submit(raw, result, lookupMode == LOOKUP_WITH_LYRICS);
+            if (!failedCredits) autoLibrary.submit(raw, result);
             if (failedCredits && !creditReadFailed) message(CREDIT_WARNING);
             creditReadFailed = failedCredits;
             if (rescan) { rescan = false; creditsDirty = false; refresh(); }
@@ -422,10 +378,5 @@ public final class MainActivity extends ComponentActivity {
         });
     }
     Track trackFor(String mediaId) { return mediaId == null ? null : byUri.get(mediaId); }
-    void songInfo(String mediaId) {
-        Track track = trackFor(mediaId);
-        if (track == null) message("This track isn't in the library. Refresh Library or check audio access.");
-        else songInfo.show(track);
-    }
     void message(String text) { if (!isDestroyed()) Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
 }

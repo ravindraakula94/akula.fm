@@ -372,13 +372,6 @@ final class PlayerBar implements Player.Listener {
         ui.gap(body, compact ? 4 : 10);
         addTransport(body, inside, compact);
         ui.gap(body, compact ? 4 : 12);
-        Button details = ui.pill("Song info & lyrics", false, () -> {
-            MediaItem current = controller == null ? null : controller.getCurrentMediaItem();
-            ctx.songInfo(current == null ? null : current.mediaId);
-        });
-        details.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        details.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, new Glyph(ui.dp(16), Glyph.Mark.FORWARD, Ui.MINT), null);
-        body.addView(details);
         scroll.addView(body); sheet.addView(scroll); dialog.setContentView(sheet);
         Window window = dialog.getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, true);

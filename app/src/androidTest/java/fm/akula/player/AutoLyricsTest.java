@@ -1,0 +1,30 @@
+package fm.akula.player;
+
+import static org.junit.Assert.*;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.junit.Test;
+
+public class AutoLyricsTest {
+    private static final Track SONG = new Track(null, "Silent Orbit", "Meadow", "Silicate", 207000);
+
+    @Test public void prefersTheSameLengthButFallsBackToAnotherEditOfTheSameSong() throws Exception {
+        JSONObject album = row("Meadow", 177, "Words from the album edit of this song");
+        assertEquals("Words from the album edit of this song", AutoLyrics.select(SONG, rows(album)).body());
+        JSONObject video = row("Meadow", 206, "Words from the video edit of this song");
+        assertEquals("Words from the video edit of this song", AutoLyrics.select(SONG, rows(album, video)).body());
+        assertNull(AutoLyrics.select(SONG, rows(row("Other Artist", 207, "Words from a different artist entirely"))));
+    }
+
+    private static JSONObject row(String artist, double seconds, String words) throws JSONException {
+        return new JSONObject().put("trackName", "Silent Orbit").put("artistName", artist).put("albumName", "Silicate")
+                .put("duration", seconds).put("plainLyrics", words);
+    }
+
+    private static JSONArray rows(JSONObject... rows) {
+        JSONArray out = new JSONArray();
+        for (JSONObject row : rows) out.put(row);
+        return out;
+    }
+}

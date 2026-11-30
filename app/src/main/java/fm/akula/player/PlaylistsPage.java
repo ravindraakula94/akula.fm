@@ -151,14 +151,12 @@ final class PlaylistsPage {
     void back() { id = -1; name = ""; refresh(); }
     void addTrack(Track track) {
         read(db::all, entries -> {
-            String[] choices = new String[entries.size() + 2];
-            choices[0] = "Song info & lyrics";
-            for (int i = 0; i < entries.size(); i++) choices[i + 1] = "Add to " + entries.get(i).name();
+            String[] choices = new String[entries.size() + 1];
+            for (int i = 0; i < entries.size(); i++) choices[i] = "Add to " + entries.get(i).name();
             choices[choices.length - 1] = "+ New playlist";
             new AlertDialog.Builder(app).setTitle(track.title()).setItems(choices, (d, which) -> {
-                if (which == 0) { app.songInfo(track.uri().toString()); return; }
                 if (which == choices.length - 1) { newList(track); return; }
-                Playlists.Entry dest = entries.get(which - 1);
+                Playlists.Entry dest = entries.get(which);
                 change(() -> db.add(dest.id(), track.uri().toString()), "Track is already in this playlist.", "Added to " + dest.name());
             }).setNegativeButton("Cancel", null).show();
         }, "Couldn't load playlists.");

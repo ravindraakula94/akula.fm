@@ -31,6 +31,9 @@ final class RecordingMatcher {
         JSONObject get(String url) throws IOException, InterruptedException;
     }
 
+    record Match(String recordingId, String title, String artist, List<String> artists, String album,
+                 String albumArtist, String releaseGroupId, long durationMs) {}
+
     private static final Pattern LOCATION = pattern("(?:[a-z][a-z0-9+.-]*://|\\b(?:https?|file|content|ftp|mailto|data):"
             + "|www\\.|%[0-9a-f]{2}|\\S+@\\S+|\\b[\\p{L}\\d-]+\\.(?:com|net|org|io|in|fm|co|me|app|dev)\\b)");
     private static final Pattern EXT = pattern("\\.(?:mp3|m4[ab]|flac|aac|ogg|oga|opus|wav|wave|wma|webm|mp4)$");
@@ -68,11 +71,11 @@ final class RecordingMatcher {
     private RecordingMatcher() {}
     private static Pattern pattern(String regex) { return Pattern.compile(regex, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE); }
 
-    static MusicBrainz.Match identify(Track raw, Library.Info hints) throws IOException, InterruptedException {
+    static Match identify(Track raw, Library.Info hints) throws IOException, InterruptedException {
         return identify(raw, hints, RecordingMatcher::get);
     }
 
-    static MusicBrainz.Match identify(Track raw, Library.Info hints, Catalog catalog) throws IOException, InterruptedException {
+    static Match identify(Track raw, Library.Info hints, Catalog catalog) throws IOException, InterruptedException {
         interrupted();
         Local local = new Local(raw, hints);
         Map<Long,Song> found = new LinkedHashMap<>();
@@ -90,7 +93,7 @@ final class RecordingMatcher {
             Credit credit = new Directory(catalog).credits(winner);
             if (credit == null) return null;
             interrupted();
-            return new MusicBrainz.Match("itunes:" + winner.id, winner.name, credit.display, credit.names,
+            return new Match("itunes:" + winner.id, winner.name, credit.display, credit.names,
                     winner.film.isEmpty() ? winner.album : winner.film, winner.owner, "", winner.ms);
         }
         return null;
@@ -338,9 +341,8 @@ final class RecordingMatcher {
         String owner = text(row, "collectionArtistName"), film = film(album);
         boolean single = row.optInt("trackCount") == 1 || album.toLowerCase(Locale.ROOT).endsWith(" - single");
         if (!film.isEmpty()) {
-            // OST singles often bill writers/composers together with the singers. Require the film album's
-            // distinct track and collection credits rather than subtracting a presumed composer's name.
-            if (single || owner.isEmpty() || listed(owner, artist) || listed(artist, owner)) return null;
+            // An OST single can credit the album's recording differently; keep only the film album's track.
+            if (single) return null;
         } else if (!title.film.isEmpty() || COMPILATION.matcher(album).find() || key(owner).equals("various artists")) {
             return null;
         }
@@ -383,7 +385,8 @@ final class RecordingMatcher {
         long delta = timed ? Math.abs(local.ms - s.ms) : Long.MAX_VALUE;
         boolean tight = delta <= 2300;
         if (local.ms > 0 && !timed && !(clues.album && clues.artist)) return null;
-        if (timed && delta > (local.video && clue ? 15000 : 6500)) return null;
+        // Music videos often add an intro or outro; allow that only when the title names the artist or album.
+        if (timed && delta > (local.video && clue ? 60000 : 6500)) return null;
         if (local.titles.size() > 1 && match != local.titles.get(local.titles.size() - 1) && !clue) return null;
         boolean eligible = (tight && local.ms >= 30000 || clue)
                 && (match.base.length() >= 4 || clue && tight);
@@ -477,8 +480,6 @@ final class RecordingMatcher {
             if (!feat.isEmpty() && !listed(feat, song.artist) && !appendVerified(feat, names)) return null;
             String display = song.artist;
             if (names.size() > before) display += " feat. " + String.join(" & ", names.subList(before, names.size()));
-            if (!song.film.isEmpty()) for (String member : names)
-                if (listed(member, song.owner)) return null;
             return new Credit(display, Collections.unmodifiableList(names));
         }
 

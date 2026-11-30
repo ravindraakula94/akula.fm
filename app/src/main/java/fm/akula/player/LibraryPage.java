@@ -49,8 +49,6 @@ final class LibraryPage {
         ui.grow(header, ui.heading("Library"));
         header.addView(ui.icon(Glyph.Mark.FOLDER, "Folders", 22, Ui.MINT, Color.TRANSPARENT, app::folders), ui.dp(48), ui.dp(48));
         header.addView(ui.icon(Glyph.Mark.REFRESH, "Refresh", 20, Ui.MINT, Color.TRANSPARENT, app::refresh), ui.dp(48), ui.dp(48));
-        header.addView(ui.icon(Glyph.Mark.MORE, "Automatic song info settings", 20, Ui.MINT, Color.TRANSPARENT, app::lookupSettings),
-                ui.dp(48), ui.dp(48));
         controls.addView(header);
         ui.gap(controls, 8);
         search = ui.searchField("Filter songs, artists or albums");
@@ -72,6 +70,7 @@ final class LibraryPage {
         info = ui.text("", 13, Ui.SOFT);
         controls.addView(info);
         list = new ListView(app);
+        list.setNestedScrollingEnabled(true);
         welcome = ui.col();
         welcome.setGravity(Gravity.CENTER);
         ui.pad(welcome, 24, 24);
@@ -169,8 +168,7 @@ final class LibraryPage {
         else if (!scan.warning().isEmpty()) label = scan.warning();
         else if (scan.tracks().isEmpty()) label = app.canReadAudio() ? "No audio yet. Add music to Music or Downloads, or choose a folder."
                 : "Allow audio access or choose a music folder to get started.";
-        else if (grouped && rows.isEmpty() && q.isEmpty()) label = "Only confirmed recordings appear here. "
-                + (app.identificationEnabled() ? "Unmatched tracks stay in Songs." : "Enable automatic song info or choose a recording manually.");
+        else if (grouped && rows.isEmpty() && q.isEmpty()) label = "Only confirmed recordings appear here. Unmatched tracks stay in Songs.";
         else if (rows.isEmpty()) label = "No matches. Try another name or clear the filter.";
         else label = rows.size() + (grouped ? mode == 1 ? " artist" : " album" : " track") + (rows.size() == 1 ? "" : "s");
         String warning = app.lookupWarning();

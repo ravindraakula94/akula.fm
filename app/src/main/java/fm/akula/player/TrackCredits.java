@@ -72,7 +72,7 @@ final class TrackCredits {
         return item != null && item.shown == track ? item.recordingDuration : 0;
     }
 
-    synchronized void save(Track track, MusicBrainz.Match match) throws IOException {
+    synchronized void save(Track track, RecordingMatcher.Match match) throws IOException {
         write(selection(track), match, "manual");
     }
 
@@ -88,7 +88,7 @@ final class TrackCredits {
         }
     }
 
-    synchronized boolean saveAutomatic(Track raw, Library.Info observed, MusicBrainz.Match match) throws IOException {
+    synchronized boolean saveAutomatic(Track raw, Library.Info observed, RecordingMatcher.Match match) throws IOException {
         if (!automaticAllowed(raw, observed)) return false;
         write(current.get(raw.uri().toString()), match, "automatic");
         return true;
@@ -101,7 +101,7 @@ final class TrackCredits {
                 .put("rawTags", rawTags(item.raw, item.original)).put("length", item.raw.duration());
     }
 
-    private void write(Item item, MusicBrainz.Match match, String origin) throws IOException {
+    private void write(Item item, RecordingMatcher.Match match, String origin) throws IOException {
         String id = Library.clean(match.recordingId());
         if (id.isEmpty()) throw new IOException("This match has no recording ID.");
         try {

@@ -31,8 +31,6 @@ final class CatalogHttp {
         String host = url.getHost();
         String path = url.getPath();
         boolean allowed = switch (host) {
-            case "musicbrainz.org" -> path.startsWith("/ws/2/");
-            case "en.wikisource.org" -> path.equals("/w/api.php");
             case "itunes.apple.com" -> path.equals("/search") || path.equals("/lookup");
             case "lrclib.net" -> path.equals("/api/get-cached") || path.equals("/api/search");
             default -> false;

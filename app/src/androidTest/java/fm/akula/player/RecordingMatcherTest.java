@@ -34,7 +34,7 @@ public class RecordingMatcherTest {
             if (reverse) Collections.reverse(f.songs);
             f.directory.add(artist(12, "North & West"));
             f.directory.add(artist(21, "Kaia Vël"));
-            MusicBrainz.Match m = identify(file, null, f);
+            RecordingMatcher.Match m = identify(file, null, f);
             assertNotNull(m);
             assertEquals("itunes:75", m.recordingId());
             assertEquals("Ember Gate", m.album());
@@ -66,7 +66,7 @@ public class RecordingMatcherTest {
         JSONObject single = song(19, 3, "Grey Harbor", "Iona", "Grey Harbor - Single", 182500);
         Track file = track("Grey Harbor", "", "", 182400);
         Fixture releases = new Fixture(single, hits, deluxe, album, duplicate);
-        MusicBrainz.Match m = identify(file, null, releases);
+        RecordingMatcher.Match m = identify(file, null, releases);
         assertEquals("itunes:23", m.recordingId());
         assertEquals("Linden", m.album());
         releases.songs.add(song(30, 3, "Grey Harbor", "Iona", "Second Album", 182500));
@@ -101,7 +101,7 @@ public class RecordingMatcherTest {
         assertEquals("itunes:91", identify(track("Paper Tide", "", "", 185000), null, f).recordingId());
         assertEquals("itunes:93", identify(track("Paper Tide (Wren Remix)", "", "", 185000), null, f).recordingId());
         assertNull(identify(track("Paper Tide (Remix)", "", "", 185000), null, f));
-        MusicBrainz.Match m = identify(track("Paper Tide (feat. Luïsa)", "", "", 185000), null, f);
+        RecordingMatcher.Match m = identify(track("Paper Tide (feat. Luïsa)", "", "", 185000), null, f);
         assertEquals("itunes:94", m.recordingId());
         assertEquals("Far Shore feat. Luïsa", m.artist());
         assertEquals(Arrays.asList("Far Shore", "Luïsa"), m.artists());
@@ -115,13 +115,29 @@ public class RecordingMatcherTest {
                 identify(track("Chrome Lark", "", "", 179100), null, f).artists());
         group.put("artistName", "Glass, Tin & Clay & Unlisted");
         assertNull(identify(track("Chrome Lark", "", "", 179100), null, f));
+    }
 
+    @Test public void acceptsFilmAlbumCreditsThatAlsoNameTheComposer() throws Exception {
         JSONObject film = song(62, 7, "Chrome Lark", "Aster & Miro", "After Rain" + OST, 179100)
                 .put("collectionArtistName", "Miro & Leda");
-        Fixture roles = new Fixture(film);
-        roles.directory.add(artist(7, "Aster"));
-        roles.directory.add(artist(8, "Miro"));
-        assertNull(identify(track("Chrome Lark", "", "", 179100), null, roles));
+        Fixture f = new Fixture(film);
+        f.directory.add(artist(7, "Aster"));
+        f.directory.add(artist(8, "Miro"));
+        RecordingMatcher.Match m = identify(track("Chrome Lark", "", "", 179100), null, f);
+        assertEquals("itunes:62", m.recordingId());
+        assertEquals(Arrays.asList("Aster", "Miro"), m.artists());
+        assertEquals("Miro & Leda", m.albumArtist());
+        film.remove("collectionArtistName");
+        assertEquals("itunes:62", identify(track("Chrome Lark", "", "", 179100), null, f).recordingId());
+        film.put("trackCount", 1);
+        assertNull(identify(track("Chrome Lark", "", "", 179100), null, f));
+    }
+
+    @Test public void allowsAMinuteOfVideoIntroOrOutroOnlyWithAnArtistOrAlbumClue() throws Exception {
+        Fixture f = new Fixture(song(76, 80, "Silent Orbit", "Meadow", "Silicate", 177000));
+        assertEquals("itunes:76", identify(track("Meadow - Silent Orbit (Official Video)", "", "", 236000), null, f).recordingId());
+        assertNull(identify(track("Meadow - Silent Orbit (Official Video)", "", "", 238000), null, f));
+        assertNull(identify(track("Meadow - Silent Orbit", "", "", 207000), null, f));
     }
 
     @Test public void usesOnlyACorroboratingBasenameAndNeverQueriesPathsOrLinks() throws Exception {
@@ -185,7 +201,7 @@ public class RecordingMatcherTest {
         return new JSONObject().put("wrapperType", "artist").put("artistId", id).put("artistName", name);
     }
 
-    private static MusicBrainz.Match identify(Track raw, Library.Info hints, Fixture f) throws Exception {
+    private static RecordingMatcher.Match identify(Track raw, Library.Info hints, Fixture f) throws Exception {
         return RecordingMatcher.identify(raw, hints, f);
     }
 

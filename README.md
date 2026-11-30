@@ -19,12 +19,11 @@ once and use the package name and signing SHA-1 displayed in that app.
 
 ## UI feature checklist
 
-These are **shipped features in v0.5.0**, not a roadmap. Tick a box to shortlist
+These are **the app's current features**, not a roadmap. Tick a box to shortlist
 that item for removal; an empty box does **not** mean the feature is missing.
 Use the IDs to distinguish a shortcut from the feature it opens. For example,
-`PLAY-09` is the **Song info & lyrics** button in Now Playing, `LIB-09` opens
-the same dialog from Library, and `CARD-04` is the separate **Artwork / Lyrics**
-switch. They can be reviewed independently.
+`MINI-03` opens **Now Playing**, while `CARD-04` is the separate **Artwork / Lyrics**
+switch inside it. They can be reviewed independently.
 
 ### Navigation and layout
 
@@ -56,15 +55,13 @@ switch. They can be reviewed independently.
 - [ ] `LIB-06` **Albums** groups confirmed songs by release, including film soundtracks and compilations. Rows show the album credit and track count.
 - [ ] `LIB-07` Return from an artist or album to its list with the in-page back button or Android Back.
 - [ ] `LIB-08` Show track/artist/album counts, scanning status, permission or lookup warnings, and distinct empty, unconfirmed and no-match messages.
-- [ ] `LIB-09` Open **Song info & lyrics** for a song from its **More options** menu, without playing it. The same menu also offers the playlist actions `LIST-04` and `LIST-05`.
 
 ### Library: automatic song info
 
-Automatic identification and online lyrics are **on by default**; there is no setup card. A choice saved earlier is kept.
+Automatic identification and online lyrics are **always on**; there is no setup card or settings. While the app is open, Apple receives recording search terms such as song title, artist and film, and LRCLIB receives a confirmed recording's title, artist, album and duration. Audio files, folder paths, playlists and your YouTube key are never sent.
 
-- [ ] `AUTO-01` Reopen **Automatic song info settings** from the Library header at any time. The dialog explains what is sent and offers **Save** or **Cancel**.
-- [ ] `AUTO-02` **Automatically identify recordings** (on by default) checks existing and newly added songs against Apple's catalog while the app is open. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs. Existing manual choices are respected.
-- [ ] `AUTO-03` **Fetch online lyrics I have permission to save and display** (on by default) separately enables LRCLIB for confirmed recordings. It requires identification to be on, not a YouTube key. With identification on but online lyrics off, embedded lyrics can still appear on the card.
+- [ ] `AUTO-01` **Automatic recording identification** checks existing and newly added songs against Apple's catalog while the app is open. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs. Manual choices saved by earlier versions are respected.
+- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. No YouTube key is needed, and found words are saved in the app.
 
 ### Playlists
 
@@ -92,7 +89,6 @@ Automatic identification and online lyrics are **on by default**; there is no se
 - [ ] `PLAY-06` Toggle **Shuffle** and remember the choice for later playback sessions.
 - [ ] `PLAY-07` Cycle **Repeat off → Repeat all → Repeat one** and remember the choice.
 - [ ] `PLAY-08` Report player connection or file playback failures instead of leaving an unresponsive control without explanation.
-- [ ] `PLAY-09` Open the separate **Song info & lyrics** dialog for the currently playing track. This is not the inline lyrics reader below.
 
 ### Artwork and inline lyrics on the player card
 
@@ -103,24 +99,6 @@ Automatic identification and online lyrics are **on by default**; there is no se
 - [ ] `CARD-05` Read scrollable plain lyrics and their source in place of the cover; switch back to artwork without interrupting playback. There is no karaoke highlighting.
 - [ ] `CARD-06` Prefer original words in Latin letters for non-English recordings; label automatic romanization when used. Reuse saved lyrics locally on later plays.
 - [ ] `CARD-07` Open the sheet on artwork and reset to artwork on a track change. Refreshing an unchanged lyric does not reset its reading position.
-
-### Manual Song info & lyrics dialog
-
-This dialog has two entry points (`LIB-09`, `PLAY-09`). Its manual searches
-are separate from both automatic identification (`AUTO-02`) and the inline reader (`CARD-04`).
-
-- [ ] `INFO-01` Show title, artist, album and available duration with an **On device**, **Apple Music match** or **MusicBrainz match** label.
-- [ ] `INFO-02` **Find recording / Change recording** opens a manual MusicBrainz search with an editable song title and optional artist.
-- [ ] `INFO-03` Compare search results by recording, artist, release and duration; edit the search or return to the song when there is no match.
-- [ ] `INFO-04` **Use this recording** confirms a local override for Library, Playlists and Now Playing without modifying the audio file.
-- [ ] `INFO-05` Open the matched recording on **Apple Music** or **MusicBrainz**, depending on its source.
-- [ ] `INFO-06` **Use original file details** offers **Restore file details** or **Keep match**. Restoring leaves the file out of automatic matching until it changes; the user can still match it manually.
-- [ ] `INFO-07` **Lyrics** opens a separate lookup menu, even when the playing card has no inline lyrics.
-- [ ] `INFO-08` **Read lyrics from file** shows supported embedded lyrics offline as selectable text, or explains that no supported tag was found.
-- [ ] `INFO-09` **Find lyrics on Wikisource** searches an editable title and lets the user choose a historical edition or revise the search.
-- [ ] `INFO-10` Read an eligible public-domain edition in the dialog with line breaks and attribution; **Open source edition** opens the original page.
-- [ ] `INFO-11` **Find linked lyrics pages** lists external lyrics sites for a MusicBrainz-matched recording. Unmatched or Apple-matched songs instead offer **Find recording**.
-- [ ] `INFO-12` Show waiting, no-result and error states for manual lookups, with a way back; **Close** dismisses the dialog.
 
 ### Discover: YouTube key setup
 
@@ -168,31 +146,41 @@ Discover presents its one-time setup in three steps. Results pair wide
 thumbnails with the title and channel; tap a row for **Open YouTube** or
 **Download**. Pasting a video link still works without a search key.
 
-#### Song info & lyrics (Preview 5)
+#### Song details and lyrics
 
-Open **Song info & lyrics** from Now Playing or from a Library song's **More
-options**. Choose **Find recording**, edit the suggested title and artist,
-and compare releases and durations before selecting **Use this recording**.
-The [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) match is saved
-locally and can be removed with **Use original file details**. It changes how
-the app groups and displays the track, not the audio file or playlist membership.
-MusicBrainz's [core metadata is CC0](https://musicbrainz.org/doc/About/Data_License).
+Song details and lyrics are filled in automatically; see [automatic song info](#library-automatic-song-info).
+There is no manual recording search or lyrics lookup. Matches and restored
+file details saved by earlier versions are kept, and the audio files and
+playlist membership never change.
 The Artists view lists separately credited performers. Albums uses release credits to
 keep compilations together and distinguish different artists' albums with
 the same name. Untagged tracks stay in Songs; folder names are not treated
 as album titles just because a file was stored there.
 
-**Lyrics** can read text already in the file's ID3 or Vorbis lyrics tags
-without a network request, or look up an edition on [English Wikisource](https://en.wikisource.org/).
-Available public-domain verses are displayed in the app with their source.
-Choose an edition: a historical text is not necessarily the wording of a particular
-recording. For a matched song, **Find linked lyrics pages** can open sources
-catalogued by MusicBrainz. Not every song has a text or a linked page.
+#### Testing song lookups
 
-These manual lookups do not need a YouTube key. They send the title, artist,
-or public recording/edition identifier needed for the action you select.
-Automatic song identification and online lyrics are on by default and can be changed from the Library header's [automatic song info settings](#library-automatic-song-info).
-No audio files are uploaded by these lookups.
+[Test-SongLookup.ps1](./scripts/Test-SongLookup.ps1) runs the app's own
+recording matcher and LRCLIB lyrics lookup on YouTube links or video titles
+you supply:
+
+```powershell
+.\scripts\Test-SongLookup.ps1                                        # paste, then press Enter on an empty line
+.\scripts\Test-SongLookup.ps1 -Path .\scripts\song-lookup-sample.txt # one per line; # starts a comment
+.\scripts\Test-SongLookup.ps1 "[4:28] Kesariya - Brahmastra artist=Arijit Singh"
+```
+
+Links are resolved on your computer to the video's title, channel and length.
+For a typed title, start with the video length as `[m:ss]`; without it, only
+an artist or film named in the title can confirm a match. Add `artist=Name`
+when Library shows an artist for the file. The script builds and installs the
+debug build, then uses a running emulator, starts one, or uses the device
+given by `-Serial`; this restarts akula.fm Preview on that device. It makes
+the app's Apple catalog requests, spaced 3.1 seconds apart, then looks up
+LRCLIB lyrics for each match. Each title shows the match or Apple's top
+results, request timings and the lyrics result. The summary estimates the
+background time for 100 songs, and a CSV report is saved in
+`build\song-lookup`. `-NoLyrics` skips LRCLIB; `-SkipBuild` reuses the
+installed build.
 
 ### Discover
 

@@ -25,11 +25,13 @@ import org.json.JSONArray;
 import org.json.JSONException;
 
 final class AutoLibrary {
-    interface Identifier { MusicBrainz.Match find(Track track, Library.Info info) throws IOException, InterruptedException; }
-    interface Reader { AutoLyrics.Text find(Track track, boolean online) throws IOException, InterruptedException; }
-    private record LibraryState(Library.Scan raw, Library.Scan resolved, boolean online, long epoch) {}
-    private record Entry(Track shown, Library.Source source, String id, boolean online, AutoLyrics.Text text) {}
+    interface Identifier { RecordingMatcher.Match find(Track track, Library.Info info) throws IOException, InterruptedException; }
+    interface Reader { AutoLyrics.Text find(Track track) throws IOException, InterruptedException; }
+    private record LibraryState(Library.Scan raw, Library.Scan resolved, long epoch) {}
+    private record Entry(Track shown, Library.Source source, String id, AutoLyrics.Text text) {}
     private record Ticket(String key, String stamp, long after, int failures) {}
+    /** Bump when RecordingMatcher or AutoLyrics rules change so songs they missed are looked up again. */
+    private static final int RULES = 2;
 
     private final TrackCredits credits;
     private final Identifier identifier;
@@ -51,7 +53,7 @@ final class AutoLibrary {
 
     AutoLibrary(Context ctx, TrackCredits credits, Runnable changed, Runnable lyricsChanged, Consumer<String> warnings) {
         this(ctx, credits, changed, lyricsChanged, warnings, RecordingMatcher::identify,
-                (t, online) -> AutoLyrics.lookup(ctx.getApplicationContext(), t, online));
+                t -> AutoLyrics.lookup(ctx.getApplicationContext(), t));
     }
     AutoLibrary(Context ctx, TrackCredits credits, Runnable changed, Runnable lyricsChanged, Consumer<String> warnings,
                 Identifier identifier, Reader reader) {
@@ -62,10 +64,9 @@ final class AutoLibrary {
         worker.setRemoveOnCancelPolicy(true);
     }
 
-    synchronized void submit(Library.Scan raw, Library.Scan resolved, boolean online) {
+    synchronized void submit(Library.Scan raw, Library.Scan resolved) {
         if (closed) return;
-        if (state != null && state.online != online) pause();
-        state = new LibraryState(raw, resolved, online, epoch);
+        state = new LibraryState(raw, resolved, epoch);
         requestedId = null;
         schedule(0);
     }
@@ -75,7 +76,7 @@ final class AutoLibrary {
         boolean request = !uri.equals(priority) || !recordingId.equals(requestedId);
         priority = uri; requestedId = recordingId;
         Entry entry = visible.get(uri);
-        if (entry != null && entry.shown.equals(track) && entry.id.equals(recordingId) && entry.online == state.online
+        if (entry != null && entry.shown.equals(track) && entry.id.equals(recordingId)
                 && entry.source.equals(state.resolved.info(track).source())) return entry.text;
         if (entry != null) visible.remove(uri);
         if (request || entry != null) schedule(0);
@@ -118,9 +119,10 @@ final class AutoLibrary {
                 String id = snapshot.resolved.info(shown).recordingId();
                 boolean lyrics = !id.isEmpty();
                 String key = hash(info.source().key()) + (lyrics ? ":lyrics" : ":recording");
+                // Keeps the trailing "true" so lyrics saved before lookups became always-on stay valid.
                 String stamp = hash(raw.uri() + "\n" + info.source() + "\n" + raw.title() + "\n" + raw.artist() + "\n" + raw.album()
                         + "\n" + raw.duration() + (lyrics ? "\n" + id + "\n" + shown.title() + "\n" + shown.artist() + "\n"
-                        + shown.album() + "\n" + snapshot.online : ""));
+                        + shown.album() + "\ntrue" : ""));
                 Ticket ticket = readTicket(key, stamp);
                 if (lyrics && ticket.after == Long.MAX_VALUE) {
                     if (needsText(shown, id, first)) {
@@ -132,7 +134,7 @@ final class AutoLibrary {
                 }
                 try {
                     if (lyrics) {
-                        AutoLyrics.Text text = reader.find(shown, snapshot.online);
+                        AutoLyrics.Text text = reader.find(shown);
                         check(epochTicket);
                         if (!stillCurrent(snapshot, raw, info, id)) continue;
                         if (text != null) {
@@ -144,7 +146,7 @@ final class AutoLibrary {
                         }
                     } else {
                         if (!credits.automaticAllowed(raw, info)) continue;
-                        MusicBrainz.Match match = identifier.find(raw, info);
+                        RecordingMatcher.Match match = identifier.find(raw, info);
                         check(epochTicket);
                         if (!stillCurrent(snapshot, raw, info, "")) continue;
                         if (match != null) {
@@ -200,7 +202,7 @@ final class AutoLibrary {
         if (state == null || state.epoch != snapshot.epoch) return;
         Track actual = state.resolved.byUri().get(shown.uri().toString());
         if (actual == null || !actual.equals(shown) || !state.resolved.info(actual).recordingId().equals(id)) return;
-        visible.put(actual.uri().toString(), new Entry(actual, state.resolved.info(actual).source(), id, state.online, text));
+        visible.put(actual.uri().toString(), new Entry(actual, state.resolved.info(actual).source(), id, text));
         if (priority == null || priority.equals(actual.uri().toString())) post(snapshot.epoch, lyricsChanged);
     }
     private synchronized void check(long ticket) throws InterruptedException {
@@ -217,13 +219,18 @@ final class AutoLibrary {
         if (data != null) {
             try {
                 JSONArray row = new JSONArray(data);
-                if (stamp.equals(row.getString(0))) return new Ticket(key, stamp, row.getLong(1), row.getInt(2));
+                if (stamp.equals(row.getString(0))) {
+                    long after = row.getLong(1);
+                    // Saved lyrics stay valid; misses and failures saved under earlier rules are retried once.
+                    if (after != Long.MAX_VALUE && row.optInt(3, 1) != RULES) return new Ticket(key, stamp, 0, 0);
+                    return new Ticket(key, stamp, after, row.getInt(2));
+                }
             } catch (JSONException e) { throw new IOException("Unreadable song lookup state.", e); }
         }
         return new Ticket(key, stamp, 0, 0);
     }
     private void store(Ticket t, long after, int failures) throws IOException {
-        String value = new JSONArray().put(t.stamp).put(after).put(failures).toString();
+        String value = new JSONArray().put(t.stamp).put(after).put(failures).put(RULES).toString();
         if (!ledger.edit().putString(t.key, value).commit()) throw new IOException("Couldn't save song lookup state.");
     }
     private File path(String key) { return new File(directory, key.substring(0, key.indexOf(':')) + ".json"); }

@@ -1,0 +1,80 @@
+# Sample input for scripts\Test-SongLookup.ps1: one YouTube link or video title per line; lines starting with # are ignored.
+# Titles may start with a length like [3:48] and end with artist=Name. Links are looked up for their title, channel and length.
+
+# Telugu film songs
+# Samajavaragamana Video Song (4K) (Telugu) | AlaVaikunthapurramuloo | Allu Arjun | Trivikram | Thaman — Aditya Music
+https://www.youtube.com/watch?v=OCg6BWlAXSw
+# ButtaBomma Video Song (4K) (Telugu) | #AlaVaikunthapurramuloo | Allu Arjun | Thaman S | Armaan Malik — Aditya Music
+https://www.youtube.com/watch?v=2mDCVzruYzQ
+# Full Video: Naatu Naatu Song (Telugu) | RRR Songs | NTR,Ram Charan | MM Keeravaani | SS Rajamouli — T-Series Telugu
+https://www.youtube.com/watch?v=4_eEgJhsBMo
+# Pushpa: Srivalli - Lyrical (Telugu) | Allu Arjun, Rashmika Mandanna | Sid Sriram | DSP | Sukumar — Aditya Music
+https://www.youtube.com/watch?v=5IEbR79kBPY
+# Oo Antava Mawa..Oo Oo Antava Video Song (Telugu) | Pushpa Songs | Allu Arjun| DSP |Sukumar |Samantha — Aditya Music
+https://www.youtube.com/watch?v=u_wB6byrl5k
+# Inkem Inkem Kavale Full Video Song | Geetha Govindam | Vijay Devarakonda, Rashmika Mandanna | Gopi — Aditya Music
+https://www.youtube.com/watch?v=cC8AmhPUJPA
+# Rangamma Mangamma Video Song | Rangasthalam | Ram Charan, Samantha | Devi Sri Prasad | Telugu Song | — Lahari Music
+https://www.youtube.com/watch?v=GWWHI7SE0KQ
+# Inthandham Lyrical Video Song - Sita Ramam (Telugu) | Dulquer | Mrunal | Vishal | Hanu Raghavapudi — Sony Music South
+https://www.youtube.com/watch?v=9g2tgsYDUnE
+# Kalaavathi - Video Lyrical | Sarkaru Vaari Paata | Mahesh Babu, Keerthy Suresh | Thaman S |Parasuram — Saregama Telugu
+https://www.youtube.com/watch?v=82JAEZRIPn0
+# Nee Kallalona Full Lyrical Video | Jai Lava Kusa | NTR | Raashi Khanna | Devi Sri Prasad — T-Series Telugu
+https://www.youtube.com/watch?v=z5ocX3Ndi5g
+
+# Tamil film songs
+# 3 - Why This Kolaveri Di Official Video | Dhanush | Anirudh Ravichander | Shruti Haasan — Sony Music South
+https://www.youtube.com/watch?v=YR12Z8f1Dh8
+# Maari 2 - Rowdy Baby (Video Song) | Dhanush, Sai Pallavi | Yuvan Shankar Raja | Balaji Mohan — Wunderbar Films
+https://www.youtube.com/watch?v=x6Q7c9RyMzk
+# Master - Vaathi Coming Video | Thalapathy Vijay | Anirudh Ravichander | Lokesh Kanagaraj — Sony Music South
+https://www.youtube.com/watch?v=fRD_3vJagxk
+# Arabic Kuthu - Video Song | Beast | Thalapathy Vijay | Pooja Hegde | Sun Pictures | Nelson | Anirudh — Sun TV
+https://www.youtube.com/watch?v=KUN5Uf9mObQ
+# Dhee ft. Arivu - Enjoy Enjaami (Prod. Santhosh Narayanan) — maajja
+https://www.youtube.com/watch?v=eYq7WapuDLU
+
+# Hindi film songs
+# Kesariya - Brahmāstra | Ranbir Kapoor, Alia Bhatt | Pritam | Arijit Singh | Amitabh Bhattacharya| 4K — Sony Music India
+https://www.youtube.com/watch?v=BddP6PYo2gs
+# "Tum Hi Ho" Aashiqui 2 Full Song With Lyrics | Aditya Roy Kapur, Shraddha Kapoor — T-Series
+https://www.youtube.com/watch?v=Umqb9KENgmk
+# Arijit Singh - Channa Mereya | Lyrical Video | ADHM | Ranbir Kapoor | Anushka Sharma | Pritam — Sony Music India
+https://www.youtube.com/watch?v=jglVv0JfZUc
+# Apna Bana Le - Full Audio | Bhediya | Varun Dhawan, Kriti Sanon| Sachin-Jigar,Arijit Singh,Amitabh B — Zee Music Company
+https://www.youtube.com/watch?v=u2NAuswnTKs
+# JAWAN: Chaleya (Hindi) | Shah Rukh Khan | Nayanthara | Atlee | Anirudh | Arijit S, Shilpa R | Kumaar — T-Series
+https://www.youtube.com/watch?v=VAdGW7QDJiU
+# ROCKSTAR: Kun Faya Kun (Full Video Song) | Ranbir Kapoor | A.R. Rahman, Javed Ali, Mohit Chauhan — T-Series
+https://www.youtube.com/watch?v=T94PHkuydcw
+
+# Punjabi
+# BROWN MUNDE - AP DHILLON | GURINDER GILL | SHINDA KAHLON (Official Music Video) — APDHILLON
+https://www.youtube.com/watch?v=VNs_cCtdbPc
+# Diljit Dosanjh: LOVER (Official Music Video) Intense | Raj Ranjodh | MoonChild Era — Diljit Dosanjh
+https://www.youtube.com/watch?v=mH_LFkWxpI0
+
+# Malayalam
+# Entammede Jimikki Kammal Video Song | Velipadinte Pusthakam | Mohanlal | Lal Jose | Shaan Rahman — Sony Music Malayalam
+https://www.youtube.com/watch?v=FXiaIH49oAU
+# Premam Malare Video Song | Rajesh Murugesan | Vijay Yesudas | Nivin Pauly | Sai Pallavi — Anwar Rasheed Entertainment Official
+https://www.youtube.com/watch?v=0G2VxhV_gXM
+
+# International
+# Ed Sheeran - Shape of You (Official Music Video) — Ed Sheeran
+https://www.youtube.com/watch?v=JGwWNGJdvx8
+# Luis Fonsi - Despacito ft. Daddy Yankee — LuisFonsiVEVO
+https://www.youtube.com/watch?v=kJQP7kiw5Fk
+# The Weeknd - Blinding Lights (Official Video) — TheWeekndVEVO
+https://www.youtube.com/watch?v=4NRXx6U8ABQ
+# BTS (방탄소년단) 'Dynamite' Official MV — HYBE LABELS
+https://www.youtube.com/watch?v=gdZLi9oWNZg
+# Rema, Selena Gomez - Calm Down (Official Music Video) — SelenaGomezVEVO
+https://www.youtube.com/watch?v=WcIcVapfqXw
+
+# Edge cases
+# Tum Hi Ho (Slowed + Reverb) — Vansh Lofi
+https://www.youtube.com/watch?v=HLW8DepLaEg
+# Ed Sheeran - Shape Of You ( cover by J.Fla ) — JFlaMusic
+https://www.youtube.com/watch?v=MhQKe-aERsU
