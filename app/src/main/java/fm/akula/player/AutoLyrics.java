@@ -59,10 +59,8 @@ final class AutoLyrics {
         }
         for (String title : spellings(song.title())) {
             for (boolean albumScoped : new boolean[]{true, false}) {
-                Uri.Builder search = query("search", title, song.artist());
-                if (albumScoped) search.appendQueryParameter("album_name", song.album());
                 slot();
-                JSONArray rows = CatalogHttp.getArray(search.build().toString(), RESPONSE_LIMIT);
+                JSONArray rows = CatalogHttp.getArray(searchAddress(title, song.artist(), albumScoped ? song.album() : null), RESPONSE_LIMIT);
                 for (int i = 0; i < Math.min(rows.length(), 30); i++) collect(found, rows.optJSONObject(i), song);
                 if (timedLatin(found)) return choose(found);
             }
@@ -72,10 +70,20 @@ final class AutoLyrics {
     }
 
     private static JSONObject exact(Track song, boolean withLength) throws IOException, InterruptedException {
+        slot();
+        return CatalogHttp.getOptional(exactAddress(song, withLength), RESPONSE_LIMIT);
+    }
+
+    static String exactAddress(Track song, boolean withLength) {
         Uri.Builder get = query("get", song.title(), song.artist()).appendQueryParameter("album_name", song.album());
         if (withLength) get.appendQueryParameter("duration", Long.toString(Math.round(song.duration() / 1000.0)));
-        slot();
-        return CatalogHttp.getOptional(get.build().toString(), RESPONSE_LIMIT);
+        return get.build().toString();
+    }
+
+    static String searchAddress(String title, String artist, String album) {
+        Uri.Builder search = query("search", title, artist);
+        if (album != null) search.appendQueryParameter("album_name", album);
+        return search.build().toString();
     }
 
     private static Uri.Builder query(String endpoint, String title, String artist) {

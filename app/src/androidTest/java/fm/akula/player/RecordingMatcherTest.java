@@ -73,8 +73,13 @@ public class RecordingMatcherTest {
         assertNull(identify(file, null, releases));
         assertEquals("Linden", identify(track("Grey Harbor", "", "Linden", 182400), null, releases).album());
         assertNull(identify(file, null, new Fixture(hits)));
-        assertNull(identify(file, null, new Fixture(song(32, 3, "Grey Harbor (From \"A Film\")",
-                "Iona & Score", "Grey Harbor (From \"A Film\") - Single", 182500))));
+        RecordingMatcher.Match fromFilm = identify(file, null, new Fixture(song(32, 3, "Grey Harbor (From \"A Film\")",
+                "Iona", "Grey Harbor (From \"A Film\") - Single", 182500)));
+        assertEquals("itunes:32", fromFilm.recordingId());
+        assertEquals("A Film", fromFilm.album());
+        Fixture film = new Fixture(song(33, 9, "Grey Harbor (From \"A Film\")", "Iona & Score",
+                "Grey Harbor (From \"A Film\") - Single", 182500), song(34, 3, "Grey Harbor", "Iona", "A Film" + OST, 183900));
+        assertEquals("itunes:34", identify(file, null, film).recordingId());
     }
 
     @Test public void preciseDurationSeparatesMoreDistantNamesakesButNotCloseRivalRecordings() throws Exception {
@@ -130,14 +135,92 @@ public class RecordingMatcherTest {
         film.remove("collectionArtistName");
         assertEquals("itunes:62", identify(track("Chrome Lark", "", "", 179100), null, f).recordingId());
         film.put("trackCount", 1);
-        assertNull(identify(track("Chrome Lark", "", "", 179100), null, f));
+        assertEquals("itunes:62", identify(track("Chrome Lark", "", "", 179100), null, f).recordingId());
     }
 
-    @Test public void allowsAMinuteOfVideoIntroOrOutroOnlyWithAnArtistOrAlbumClue() throws Exception {
+    @Test public void allowsAMinuteOfIntroOrOutroOnlyWithAnArtistOrAlbumClue() throws Exception {
         Fixture f = new Fixture(song(76, 80, "Silent Orbit", "Meadow", "Silicate", 177000));
         assertEquals("itunes:76", identify(track("Meadow - Silent Orbit (Official Video)", "", "", 236000), null, f).recordingId());
         assertNull(identify(track("Meadow - Silent Orbit (Official Video)", "", "", 238000), null, f));
-        assertNull(identify(track("Meadow - Silent Orbit", "", "", 207000), null, f));
+        assertEquals("itunes:76", identify(track("Meadow - Silent Orbit", "", "", 207000), null, f).recordingId());
+        assertNull(identify(track("Silent Orbit", "", "", 207000), null, f));
+    }
+
+    @Test public void readsTheSongOutOfUploadLabelsAndQuotesButKeepsRealTitleWords() throws Exception {
+        Fixture f = new Fixture(song(101, 31, "Dynamite", "BTS", "BE", 199100));
+        assertEquals("itunes:101", identify(track("BTS (방탄소년단) 'Dynamite' Official MV", "", "", 224000), null, f).recordingId());
+        assertEquals(Collections.singletonList("dynamite bts"), f.queries);
+        assertNull(identify(track("'Dynamite' Official MV", "", "", 224000), null, f));
+        f = new Fixture(song(102, 32, "Velvet Rain", "Sona", "Monsoon" + OST, 241000),
+                song(103, 33, "The Winter Song", "Ash", "Frost", 190000), song(104, 34, "The Winter", "Elm", "Thaw", 190000));
+        assertEquals("itunes:102", identify(track("Velvet Rain with Lyrics | Monsoon", "", "", 241500), null, f).recordingId());
+        assertEquals("itunes:102", identify(track("Velvet Rain (Official MV) (Prod. by Kade)", "", "", 241500), null, f).recordingId());
+        assertEquals("itunes:103", identify(track("The Winter Song", "", "", 190000), null, f).recordingId());
+        f = new Fixture(song(105, 35, "Slow Tide", "Lumo & Kade", "Harbor", 229400));
+        f.directory.add(artist(35, "Lumo"));
+        f.directory.add(artist(36, "Kade"));
+        assertEquals("itunes:105", identify(track("Lumo - Slow Tide ft. Kade", "", "", 282000), null, f).recordingId());
+    }
+
+    @Test public void matchesSoundtrackTitlesThatAddTheFilmOrASecondHook() throws Exception {
+        JSONObject ost = song(121, 51, "Desert Bell - Halo Night", "Ravi & Dhanu", "Mirage" + OST, 280000);
+        JSONObject single = song(122, 52, "Desert Bell - Halo Night (From \"Mirage\")", "Ravi, Dhanu & Kiran",
+                "Desert Bell - Halo Night (From \"Mirage\") - Single", 280000).put("trackCount", 1);
+        Fixture f = new Fixture(single, ost);
+        f.directory.add(artist(51, "Ravi"));
+        f.directory.add(artist(53, "Dhanu"));
+        RecordingMatcher.Match m = identify(track("Desert Bell Video | Mirage | Dhanu", "", "", 300000), null, f);
+        assertEquals("itunes:121", m.recordingId());
+        assertEquals("Mirage", m.album());
+        assertEquals("itunes:121", identify(track("Mirage Desert Bell", "", "", 281000), null, f).recordingId());
+        JSONObject hindi = song(123, 54, "Saffron Sky", "Arjun", "Rangrez" + OST, 200000).put("primaryGenreName", "Bollywood");
+        assertEquals("itunes:123", identify(track("Saffron Sky (Hindi) | Rangrez", "", "", 200500), null,
+                new Fixture(hindi)).recordingId());
+    }
+
+    @Test public void prefersTheEarliestReleaseOfOneRecordingOnlyWhenAppleDatesIt() throws Exception {
+        JSONObject first = song(111, 41, "Lantern Road", "Maren", "Northbound", 233700)
+                .put("releaseDate", "2017-01-06T08:00:00Z").put("collectionId", 900);
+        JSONObject later = song(110, 41, "Lantern Road", "Maren", "Second Pressing", 233700)
+                .put("releaseDate", "2017-01-06T12:00:00Z").put("collectionId", 800);
+        Track file = track("Lantern Road", "", "", 233000);
+        assertEquals("itunes:111", identify(file, null, new Fixture(later, first)).recordingId());
+        first.put("releaseDate", "2017-01-06T12:00:00Z");
+        assertEquals("itunes:110", identify(file, null, new Fixture(later, first)).recordingId());
+        later.remove("collectionId");
+        assertNull(identify(file, null, new Fixture(later, first)));
+    }
+
+    @Test public void treatsFullerOrShorterAppleCreditsOfOneRecordingAsOneSong() throws Exception {
+        JSONObject album = song(141, 71, "Moon Ferry", "Oru & Pela", "Tidewater" + OST, 250000)
+                .put("collectionArtistName", "Oru & Quill").put("collectionId", 500);
+        JSONObject ep = song(142, 71, "Moon Ferry", "Oru, Pela & Quill", "Tidewater" + OST + " - EP", 250000)
+                .put("collectionArtistName", "Oru").put("collectionId", 700);
+        Fixture f = new Fixture(ep, album);
+        f.directory.add(artist(71, "Oru"));
+        f.directory.add(artist(72, "Pela"));
+        assertEquals("itunes:141", identify(track("Moon Ferry - Full Audio | Tidewater | Pela", "", "", 262000), null, f).recordingId());
+
+        // The same single again under one of its singers, listed with a lower track ID on the same day.
+        JSONObject again = song(161, 83, "Gold Lane", "Cato", "Gold Lane - Single", 254413)
+                .put("releaseDate", "2020-09-18T12:00:00Z").put("collectionId", 1600);
+        JSONObject full = song(162, 81, "Gold Lane", "Ari, Bex, Cato & Dov", "Gold Lane - Single", 254400)
+                .put("releaseDate", "2020-09-18T12:00:00Z").put("collectionId", 1500);
+        f = new Fixture(again, full);
+        f.directory.add(artist(81, "Ari"));
+        f.directory.add(artist(82, "Bex"));
+        f.directory.add(artist(83, "Cato"));
+        f.directory.add(artist(84, "Dov"));
+        Track video = track("GOLD LANE - ARI | CATO | DOV (Official Music Video)", "", "", 268000);
+        RecordingMatcher.Match m = identify(video, null, f);
+        assertEquals("itunes:162", m.recordingId());
+        assertEquals("Ari, Bex, Cato & Dov", m.artist());
+        assertEquals(Arrays.asList("Ari", "Bex", "Cato", "Dov"), m.artists());
+        f.directory.add(artist(85, "Cato & Dov"));
+        assertNull("A duo at the end of the credit is not split into members", identify(video, null, f));
+        f.directory.remove(f.directory.size() - 1);
+        again.put("releaseDate", "2021-01-01T00:00:00Z");
+        assertNull(identify(video, null, f));
     }
 
     @Test public void usesOnlyACorroboratingBasenameAndNeverQueriesPathsOrLinks() throws Exception {

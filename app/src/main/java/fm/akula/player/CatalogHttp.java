@@ -26,19 +26,21 @@ final class CatalogHttp {
         return fetch(address, maxBytes, JSONArray.class, false);
     }
 
-    private static <T> T fetch(String address, int maxBytes, Class<T> type, boolean optional) throws IOException, InterruptedException {
-        URL url = new URL(address);
-        String host = url.getHost();
+    static boolean allowed(URL url) {
         String path = url.getPath();
-        boolean allowed = switch (host) {
+        boolean known = switch (url.getHost()) {
             case "itunes.apple.com" -> path.equals("/search") || path.equals("/lookup");
-            case "lrclib.net" -> path.equals("/api/get-cached") || path.equals("/api/search");
+            case "lrclib.net" -> path.equals("/api/get") || path.equals("/api/search");
             default -> false;
         };
-        if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null || url.getRef() != null
-                || (url.getPort() != -1 && url.getPort() != 443) || !allowed) {
-            throw new IOException("Unrecognized music information provider.");
-        }
+        return known && "https".equals(url.getProtocol()) && url.getUserInfo() == null && url.getRef() == null
+                && (url.getPort() == -1 || url.getPort() == 443);
+    }
+
+    private static <T> T fetch(String address, int maxBytes, Class<T> type, boolean optional) throws IOException, InterruptedException {
+        URL url = new URL(address);
+        if (!allowed(url)) throw new IOException("Unrecognized music information provider.");
+        String host = url.getHost();
         if (maxBytes <= 0 || maxBytes > 8 * 1024 * 1024) throw new IllegalArgumentException("Invalid catalogue response limit");
         String data;
         try {

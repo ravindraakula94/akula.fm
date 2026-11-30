@@ -31,7 +31,7 @@ final class AutoLibrary {
     private record Entry(Track shown, Library.Source source, String id, AutoLyrics.Text text) {}
     private record Ticket(String key, String stamp, long after, int failures) {}
     /** Bump when RecordingMatcher or AutoLyrics rules change so songs they missed are looked up again. */
-    private static final int RULES = 2;
+    private static final int RULES = 3;
 
     private final TrackCredits credits;
     private final Identifier identifier;
@@ -98,7 +98,7 @@ final class AutoLibrary {
     }
     private void drain(long epochTicket) {
         long next = Long.MAX_VALUE;
-        boolean failed = false;
+        boolean failed = false, appleDown = false, lyricsDown = false;
         LibraryState snapshot;
         String first;
         synchronized (this) {
@@ -132,6 +132,7 @@ final class AutoLibrary {
                 } else if (ticket.after > System.currentTimeMillis()) {
                     next = Math.min(next, ticket.after); continue;
                 }
+                if (lyrics ? lyricsDown : appleDown) continue;
                 try {
                     if (lyrics) {
                         AutoLyrics.Text text = reader.find(shown);
@@ -161,9 +162,13 @@ final class AutoLibrary {
                     int count = Math.min(ticket.failures + 1, 8);
                     long until = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(Math.min(360, 1L << count));
                     store(ticket, until, count); next = Math.min(next, until);
-                    // Don't hammer an unavailable provider once for every remaining file in the library.
-                    post(epochTicket, () -> warnings.accept("Automatic lookup is unavailable. It will retry while the app is open."));
-                    failed = true; break;
+                    // Don't hammer an unavailable provider once for every remaining file, but let the other one keep going.
+                    if (lyrics) lyricsDown = true; else appleDown = true;
+                    String message = lyrics ? "Lyrics lookup is unavailable. It will retry while the app is open."
+                            : "Automatic lookup is unavailable. It will retry while the app is open.";
+                    post(epochTicket, () -> warnings.accept(message));
+                    failed = true;
+                    if (appleDown && lyricsDown) break;
                 }
             }
         } catch (InterruptedException stopped) {

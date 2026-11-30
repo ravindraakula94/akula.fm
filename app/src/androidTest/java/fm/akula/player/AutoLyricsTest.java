@@ -1,6 +1,7 @@
 package fm.akula.player;
 
 import static org.junit.Assert.*;
+import java.net.URL;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -15,6 +16,11 @@ public class AutoLyricsTest {
         JSONObject video = row("Meadow", 206, "Words from the video edit of this song");
         assertEquals("Words from the video edit of this song", AutoLyrics.select(SONG, rows(album, video)).body());
         assertNull(AutoLyrics.select(SONG, rows(row("Other Artist", 207, "Words from a different artist entirely"))));
+    }
+
+    @Test public void requestsOnlyLrclibAddressesTheNetworkPolicyAllows() throws Exception {
+        assertTrue(CatalogHttp.allowed(new URL(AutoLyrics.exactAddress(SONG, true))));
+        assertTrue(CatalogHttp.allowed(new URL(AutoLyrics.searchAddress("Silent Orbit", "Meadow", "Silicate"))));
     }
 
     private static JSONObject row(String artist, double seconds, String words) throws JSONException {
