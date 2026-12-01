@@ -22,9 +22,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 
-/** Embeds a JPEG front cover in Ogg (Opus/Vorbis) and MP4 audio without re-encoding the audio. */
+/** Embeds a JPEG front cover in Ogg (Opus/Vorbis), FLAC, MP3 (ID3v2.3/2.4) and MP4 audio without re-encoding the audio. */
 final class CoverTags {
-    private static final int LIMIT = 16 * 1024 * 1024, BUFFER = 64 * 1024;
+    // Android's ID3 reader skips tags larger than 3 MB.
+    private static final int LIMIT = 16 * 1024 * 1024, ID3_LIMIT = 3 * 1024 * 1024, BUFFER = 64 * 1024;
     private static final List<String> COVER_KEYS = Arrays.asList("METADATA_BLOCK_PICTURE", "COVERART", "COVERARTMIME");
     private static final int[] CRC = new int[256];
     static {
@@ -56,11 +57,14 @@ final class CoverTags {
         byte[] head = new byte[8];
         try (DataInputStream input = new DataInputStream(new FileInputStream(in))) { input.readFully(head); }
         catch (EOFException e) { return false; }
-        boolean ogg = is(head, 0, "OggS");
-        if (!ogg && !is(head, 4, "ftyp")) return false;
+        boolean ogg = is(head, 0, "OggS"), flac = is(head, 0, "fLaC"), id3 = is(head, 0, "ID3");
+        if (!ogg && !flac && !id3 && !is(head, 4, "ftyp")) return false;
         boolean written = false;
         try {
-            if (ogg) ogg(in, out, picture(jpeg, width, height)); else mp4(in, out, jpeg);
+            if (ogg) ogg(in, out, picture(jpeg, width, height));
+            else if (flac) flac(in, out, picture(jpeg, width, height));
+            else if (id3) id3(in, out, jpeg);
+            else mp4(in, out, jpeg);
             written = true;
             return true;
         } catch (Unsupported | EOFException e) {
@@ -100,7 +104,7 @@ final class CoverTags {
                     if (!open) { packets.add(packet.toByteArray()); packet.reset(); }
                 }
             }
-            packets.set(0, comments(packets.get(0), opus, picture));
+            packets.set(0, comments(packets.get(0), opus ? "OpusTags" : "\u0003vorbis", !opus, picture));
             int shift = paginate(output, packets, serial, le(first).getInt(18) + 1) - oldPages;
             for (byte[] page; (page = next(input)) != null; ) {
                 if (le(page).getInt(14) != serial || (page[5] & 2) != 0) throw new Unsupported();
@@ -110,10 +114,13 @@ final class CoverTags {
         }
     }
 
-    /** Replaces any cover in an OpusTags or Vorbis comment packet with the FLAC picture block. */
-    private static byte[] comments(byte[] packet, boolean opus, byte[] picture) throws Unsupported {
-        if (!is(packet, 0, opus ? "OpusTags" : "\u0003vorbis")) throw new Unsupported();
-        int vendor = opus ? 8 : 7, at = vendor + 4 + field(packet, vendor, 1), count = field(packet, at, 4), kept = 0;
+    /**
+     * Drops the covers from a Vorbis comment list that follows {@code magic}, then appends the FLAC picture block
+     * unless it is null. A framed list must end with Vorbis's framing bit.
+     */
+    private static byte[] comments(byte[] packet, String magic, boolean framed, byte[] picture) throws Unsupported {
+        if (!is(packet, 0, magic)) throw new Unsupported();
+        int vendor = magic.length(), at = vendor + 4 + field(packet, vendor, 1), count = field(packet, at, 4), kept = 0;
         ByteArrayOutputStream comments = new ByteArrayOutputStream();
         int end = at + 4;
         for (int i = 0; i < count; i++) {
@@ -123,13 +130,17 @@ final class CoverTags {
             if (!COVER_KEYS.contains(name)) { comments.write(packet, end, 4 + length); kept++; }
             end = start + length;
         }
-        if (!opus && (end == packet.length || (packet[end] & 1) == 0)) throw new Unsupported();
-        byte[] cover = ("METADATA_BLOCK_PICTURE=" + Base64.getEncoder().encodeToString(picture)).getBytes(StandardCharsets.US_ASCII);
-        long size = at + 8L + comments.size() + cover.length + packet.length - end;
+        if (framed && (end == packet.length || (packet[end] & 1) == 0)) throw new Unsupported();
+        if (picture != null) {
+            byte[] cover = ("METADATA_BLOCK_PICTURE=" + Base64.getEncoder().encodeToString(picture)).getBytes(StandardCharsets.US_ASCII);
+            comments.write(le(new byte[4]).putInt(cover.length).array(), 0, 4);
+            comments.write(cover, 0, cover.length);
+            kept++;
+        }
+        long size = at + 4L + comments.size() + packet.length - end;
         if (size > LIMIT) throw new Unsupported();
         return ByteBuffer.allocate((int) size).order(ByteOrder.LITTLE_ENDIAN)
-                .put(packet, 0, at).putInt(kept + 1).put(comments.toByteArray()).putInt(cover.length).put(cover)
-                .put(packet, end, packet.length - end).array();
+                .put(packet, 0, at).putInt(kept).put(comments.toByteArray()).put(packet, end, packet.length - end).array();
     }
 
     /** Reads a little-endian count of {@code unit}-byte items that must fit in the rest of the packet. */
@@ -206,6 +217,90 @@ final class CoverTags {
         byte[] mime = "image/jpeg".getBytes(StandardCharsets.US_ASCII);
         return ByteBuffer.allocate(32 + mime.length + jpeg.length).putInt(3).putInt(mime.length).put(mime).putInt(0)
                 .putInt(width).putInt(height).putInt(24).putInt(0).putInt(jpeg.length).put(jpeg).array();
+    }
+
+    /** Replaces the PICTURE blocks and comment covers in FLAC metadata with one front cover, placed before any padding. */
+    private static void flac(File in, File out, byte[] picture) throws IOException {
+        if (picture.length > 0xffffff) throw new Unsupported();
+        try (RandomAccessFile file = new RandomAccessFile(in, "r")) {
+            List<byte[]> blocks = new ArrayList<>();
+            int padding = -1, total = 0;
+            file.seek(4);
+            for (boolean last = false; !last; ) {
+                int header = file.readInt(), type = header >>> 24 & 0x7f, length = header & 0xffffff;
+                last = header < 0;
+                if (blocks.isEmpty() != (type == 0) || type == 0 && length != 34 || type == 127 || (total += length) > LIMIT)
+                    throw new Unsupported();
+                byte[] body = new byte[length];
+                file.readFully(body);
+                if (type == 1 && padding < 0) padding = blocks.size();
+                if (type != 6) blocks.add(flacBlock(type, type == 4 ? comments(body, "", false, null) : body));
+            }
+            long audio = file.getFilePointer();
+            if ((file.readUnsignedShort() & 0xfffe) != 0xfff8) throw new Unsupported();
+            blocks.add(padding < 0 ? blocks.size() : padding, flacBlock(6, picture));
+            blocks.get(blocks.size() - 1)[0] |= 0x80;
+            try (OutputStream output = new BufferedOutputStream(new FileOutputStream(out), BUFFER)) {
+                output.write("fLaC".getBytes(StandardCharsets.US_ASCII));
+                for (byte[] block : blocks) output.write(block);
+                copy(file, audio, file.length() - audio, output);
+            }
+        }
+    }
+
+    private static byte[] flacBlock(int type, byte[] body) {
+        return ByteBuffer.allocate(4 + body.length).putInt(type << 24 | body.length).put(body).array();
+    }
+
+    /** Replaces the APIC frames of an ID3v2.3 or v2.4 tag that precedes MPEG audio with one front cover. */
+    private static void id3(File in, File out, byte[] jpeg) throws IOException {
+        try (RandomAccessFile file = new RandomAccessFile(in, "r")) {
+            byte[] header = new byte[10];
+            file.readFully(header);
+            int version = header[3], size = syncsafe(header, 6), at = 0;
+            // Flags would mean unsynchronisation, an extended header or a footer.
+            if (version != 3 && version != 4 || header[5] != 0 || size > LIMIT) throw new Unsupported();
+            byte[] tag = new byte[size];
+            file.readFully(tag);
+            // MPEG audio frame sync, ruling out ADTS AAC whose layer bits are zero.
+            int sync = file.readUnsignedShort();
+            if ((sync & 0xffe0) != 0xffe0 || (sync & 0x18) == 0x08 || (sync & 0x06) == 0) throw new Unsupported();
+            ByteArrayOutputStream frames = new ByteArrayOutputStream();
+            while (at < size && tag[at] != 0) {
+                // ASPI holds an absolute file offset.
+                if (size - at < 10 || !fourcc(tag, at).matches("[A-Z0-9]{4}") || is(tag, at, "ASPI")) throw new Unsupported();
+                int length = version == 4 ? syncsafe(tag, at + 4) : ByteBuffer.wrap(tag).getInt(at + 4);
+                if (length < 0 || length > size - at - 10) throw new Unsupported();
+                if (!is(tag, at, "APIC")) frames.write(tag, at, 10 + length);
+                at += 10 + length;
+            }
+            for (int i = at; i < size; i++) if (tag[i] != 0) throw new Unsupported();
+            int length = 14 + jpeg.length, total = frames.size() + 10 + length + size - at;
+            if (jpeg.length > ID3_LIMIT || total > ID3_LIMIT) throw new Unsupported();
+            try (OutputStream output = new BufferedOutputStream(new FileOutputStream(out), BUFFER)) {
+                output.write(ByteBuffer.allocate(10).put(header, 0, 6).putInt(syncsafe(total)).array());
+                frames.writeTo(output);
+                output.write(ByteBuffer.allocate(24).put("APIC".getBytes(StandardCharsets.US_ASCII))
+                        .putInt(version == 4 ? syncsafe(length) : length).putShort((short) 0).put((byte) 0)
+                        .put("image/jpeg".getBytes(StandardCharsets.US_ASCII)).put(new byte[]{0, 3, 0}).array());
+                output.write(jpeg);
+                output.write(new byte[size - at]);
+                copy(file, 10L + size, file.length() - 10 - size, output);
+            }
+        }
+    }
+
+    private static int syncsafe(byte[] b, int at) throws Unsupported {
+        int value = 0;
+        for (int i = at; i < at + 4; i++) {
+            if (b[i] < 0) throw new Unsupported();
+            value = value << 7 | b[i];
+        }
+        return value;
+    }
+
+    private static int syncsafe(int value) {
+        return (value & 0xfe00000) << 3 | (value & 0x1fc000) << 2 | (value & 0x3f80) << 1 | value & 0x7f;
     }
 
     private static void mp4(File in, File out, byte[] jpeg) throws IOException {

@@ -29,6 +29,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
@@ -75,11 +76,27 @@ public class CoverTagsTest {
         assertEmbeds(fast);
         assertEquals("Akula", tags(fast).title());
     }
+    @Test public void flacKeepsItsAudioAndTags() throws Exception {
+        assertEmbeds(asset("pulse.flac"));
+        File flac = tagged("tagged.flac", "pulse.flac", "-metadata", "METADATA_BLOCK_PICTURE=" + Base64.getEncoder().encodeToString(picture(small)));
+        assertArrayEquals("Expected a cover in the Vorbis comments", small, tags(flac).picture());
+        assertEmbeds(flac);
+        assertEquals("Akula", tags(flac).title());
+    }
+    @Test public void mp3KeepsItsAudioAndTags() throws Exception {
+        File v23 = asset("pulse.mp3"), v24 = tagged("tagged.mp3", "pulse.mp3");
+        assertEquals(3, bytes(v23)[3]);
+        assertEquals(4, bytes(v24)[3]);
+        assertEmbeds(v23);
+        assertEmbeds(v24);
+        assertEquals("Akula", tags(v24).title());
+    }
     @Test public void aNewCoverReplacesTheOldOne() throws Exception {
         byte[] m4a = bytes(asset("pulse.m4a"));
         int moov = box(m4a, 0, m4a.length, "moov"), udta = child(m4a, moov, 0, "udta");
         List<File> files = new ArrayList<>(Arrays.asList(tagged("tagged.opus", "silence.opus"),
-                tagged("fast.m4a", "pulse.m4a", "-movflags", "+faststart"), file("no-udta.m4a", cut(m4a, udta, size(m4a, udta), moov))));
+                tagged("fast.m4a", "pulse.m4a", "-movflags", "+faststart"), file("no-udta.m4a", cut(m4a, udta, size(m4a, udta), moov)),
+                tagged("tagged.flac", "pulse.flac"), asset("pulse.mp3"), tagged("tagged.mp3", "pulse.mp3")));
         File vorbis = vorbis();
         if (vorbis != null) files.add(vorbis);
         for (File file : files) {
@@ -93,16 +110,29 @@ public class CoverTagsTest {
     }
     @Test public void otherLayoutsAreLeftUntouched() throws Exception {
         byte[] opus = bytes(asset("silence.opus")), m4a = bytes(asset("pulse.m4a")), noise = new byte[4096], checksum = opus.clone();
+        byte[] mp3 = bytes(asset("pulse.mp3")), flac = bytes(asset("pulse.flac")), aac = bytes(asset("pulse.aac"));
         new Random(7).nextBytes(noise);
         checksum[checksum.length - 1] ^= 1;
         int moov = box(m4a, 0, m4a.length, "moov"), udta = child(m4a, moov, 0, "udta"), meta = child(m4a, udta, 0, "meta");
+        int id3 = 10 + (mp3[6] << 21 | mp3[7] << 14 | mp3[8] << 7 | mp3[9]);
+        byte[] v22 = mp3.clone(), unsynchronised = mp3.clone(), extended = mp3.clone();
+        v22[3] = 2;
+        unsynchronised[5] = (byte) 0x80;
+        extended[5] = 0x40;
         List<File> files = new ArrayList<>();
-        for (String name : new String[]{"pulse.mp3", "pulse.wav", "pulse.aac", "pulse.flac"}) files.add(asset(name));
+        for (String name : new String[]{"pulse.wav", "pulse.aac"}) files.add(asset(name));
         files.add(ffmpeg("fragmented.m4a", "-i", asset("pulse.m4a").getPath(), "-map", "0:a:0", "-c:a", "copy",
                 "-movflags", "+frag_keyframe+empty_moov"));
         files.add(file("quicktime-meta.m4a", cut(m4a, meta + 8, 4, moov, udta, meta)));
         files.add(file("truncated.opus", Arrays.copyOf(opus, opus.length - 40)));
         files.add(file("checksum.opus", checksum));
+        files.add(file("id3v22.mp3", v22));
+        files.add(file("unsynchronised.mp3", unsynchronised));
+        files.add(file("extended.mp3", extended));
+        files.add(file("untagged.mp3", Arrays.copyOfRange(mp3, id3, mp3.length)));
+        files.add(file("id3.aac", ByteBuffer.allocate(id3 + aac.length).put(mp3, 0, id3).put(aac).array()));
+        files.add(file("id3.flac", ByteBuffer.allocate(id3 + flac.length).put(mp3, 0, id3).put(flac).array()));
+        files.add(file("truncated.flac", Arrays.copyOf(flac, 60)));
         files.add(file("noise.m4a", noise));
         files.add(file("empty.opus", new byte[0]));
         for (File file : files) {
@@ -238,6 +268,12 @@ public class CoverTagsTest {
         return file;
     }
     private static byte[] bytes(File file) throws Exception { return Files.readAllBytes(file.toPath()); }
+    /** A FLAC picture block for a 64x48 front cover, as Vorbis comments carry it. */
+    private static byte[] picture(byte[] jpeg) {
+        byte[] mime = "image/jpeg".getBytes(StandardCharsets.US_ASCII);
+        return ByteBuffer.allocate(32 + mime.length + jpeg.length).putInt(3).putInt(mime.length).put(mime).putInt(0)
+                .putInt(64).putInt(48).putInt(24).putInt(0).putInt(jpeg.length).put(jpeg).array();
+    }
     private static byte[] jpeg(int width, int height, boolean noise) {
         Bitmap image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         int[] pixels = new int[width * height];
