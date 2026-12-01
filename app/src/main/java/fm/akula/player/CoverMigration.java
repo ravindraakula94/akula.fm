@@ -99,7 +99,7 @@ final class CoverMigration {
     /** Main thread. Starts or resumes the one-time move while {@code activity} can tell which songs are queued. */
     static void start(MainActivity activity) {
         latest = new WeakReference<>(activity);
-        if (running || finished || activity.player.queued() == null) return;
+        if (running || finished) return;
         running = true;
         Context app = activity.getApplicationContext();
         new Thread(() -> {
@@ -140,14 +140,23 @@ final class CoverMigration {
         }
     }
 
+    /** The play queue, waiting for the player to connect; null when it's still unknown, which stops the run. */
     private static Set<String> queuedOnMain() throws Exception {
-        FutureTask<Set<String>> task = new FutureTask<>(() -> {
-            MainActivity a = usable();
-            return a == null ? null : a.player.queued();
-        });
-        MAIN.post(task);
-        try { return task.get(5, TimeUnit.SECONDS); }
-        finally { task.cancel(false); }
+        long end = SystemClock.elapsedRealtime() + 15_000;
+        while (true) {
+            FutureTask<Set<String>> task = new FutureTask<>(() -> {
+                MainActivity a = usable();
+                if (a == null) throw new IllegalStateException("The app closed.");
+                return a.player.queued();
+            });
+            MAIN.post(task);
+            Set<String> ids;
+            try { ids = task.get(5, TimeUnit.SECONDS); }
+            finally { task.cancel(false); }
+            // On a cold start the library is usually published before the player connects.
+            if (ids != null || SystemClock.elapsedRealtime() > end) return ids;
+            SystemClock.sleep(250);
+        }
     }
 
     private static MainActivity usable() {

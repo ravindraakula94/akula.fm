@@ -16,12 +16,14 @@ import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.junit.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -72,6 +74,26 @@ public class CoverMigrationTest {
             assertEquals("Credited Cover Song", new TrackCredits(ctx).apply(read).byUri().get(song.toString()).title());
             assertArrayEquals(audio, samples(song));
         } finally { cleanUp(song, source); }
+    }
+
+    @Test public void launchMovesSavedCoverOnceThePlayerConnects() throws Exception {
+        Uri song = publish("pulse.m4a", "audio/mp4");
+        try {
+            scan(song);
+            Artwork.remember(ctx, song, new Artwork.Cover(jpeg(), 24, 24));
+            // Another test may already have finished this process's one run.
+            Field finished = CoverMigration.class.getDeclaredField("finished");
+            finished.setAccessible(true);
+            instr.runOnMainSync(() -> {
+                try { finished.setBoolean(null, false); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+            });
+            try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+                long end = SystemClock.elapsedRealtime() + 30_000;
+                while (Artwork.coverFile(ctx, song).exists() && SystemClock.elapsedRealtime() < end) SystemClock.sleep(250);
+                assertFalse("The saved cover wasn't moved after launch", Artwork.coverFile(ctx, song).exists());
+                assertNotNull(picture(song));
+            }
+        } finally { cleanUp(song, null); }
     }
 
     @Test public void leavesQueuedSongsForALaterRun() throws Exception {
