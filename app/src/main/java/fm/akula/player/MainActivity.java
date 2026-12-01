@@ -73,6 +73,7 @@ public final class MainActivity extends ComponentActivity {
     private LibraryPage library;
     private DiscoverPage discover;
     private HiddenTracks hidden;
+    private Exclusions exclusions;
     private TrackCredits credits;
     private AutoLibrary autoLibrary;
     private Library.Scan lastRawScan;
@@ -94,6 +95,7 @@ public final class MainActivity extends ComponentActivity {
         prefs = getSharedPreferences("library", MODE_PRIVATE);
         ui = new Ui(this);
         hidden = new HiddenTracks(this);
+        exclusions = new Exclusions(this);
         credits = new TrackCredits(this);
         autoLibrary = new AutoLibrary(this, credits, this::creditsChanged, this::lyricsChanged, this::lookupFailed,
                 RecordingMatcher::identify, track -> AutoLyrics.lookup(getApplicationContext(), lyricQuery(track)));
@@ -301,6 +303,7 @@ public final class MainActivity extends ComponentActivity {
             removedRecordings();
         });
         body.addView(removedButton, Ui.WRAP, Ui.WRAP);
+        new ExclusionSettings(this, ui, exclusions).addTo(body, () -> { if (holder[0] != null) holder[0].dismiss(); });
         ScrollView scroll = new ScrollView(this);
         scroll.addView(body);
         AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Music folders")
@@ -311,6 +314,12 @@ public final class MainActivity extends ComponentActivity {
         holder[0] = dialog.show();
     }
     int hiddenCount() { return hidden == null ? 0 : hidden.count(); }
+    int excludedCount() { return exclusions == null ? 0 : exclusions.excluded(); }
+    Library.Scan rawScan() { return lastRawScan; }
+    void exclusionsChanged(String note) {
+        if (lastRawScan != null) applyLastScan(); else refresh();
+        message(note);
+    }
     void hideTrack(Track track) {
         Library.Info info = lastRawScan != null ? lastRawScan.info(track) : null;
         hidden.hide(track, info);
@@ -433,7 +442,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private void applyCredits(CancellationSignal task, Library.Scan raw) {
         if (task.isCanceled()) return;
-        Library.Scan visible = hidden.filter(raw);
+        Library.Scan visible = hidden.filter(exclusions.filter(raw));
         try { publish(task, raw, visible, credits.apply(visible), false); }
         catch (IOException e) {
             String notice = visible.warning().isEmpty() ? CREDIT_WARNING : visible.warning() + "\n" + CREDIT_WARNING;
