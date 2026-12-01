@@ -124,6 +124,22 @@ final class TrackCredits {
         } catch (JSONException e) { throw new IOException("Couldn't preserve your choice to use file details.", e); }
     }
 
+    /** Keeps a saved choice when only the file's bytes changed (an embedded cover), if it was made for {@code before}. */
+    synchronized void restamp(Library.Source before, Library.Source after) throws IOException {
+        if (before.equals(after) || !before.key().equals(after.key())) return;
+        try {
+            String json = prefs.getString(before.key(), null);
+            if (json == null) return;
+            JSONObject saved = new JSONObject(json);
+            if (saved.getLong("bytes") != before.bytes() || saved.getLong("modified") != before.modifiedSeconds()
+                    || !saved.getString("revision").equals(before.revision())) return;
+            saved.put("bytes", after.bytes()).put("modified", after.modifiedSeconds()).put("revision", after.revision());
+            if (!prefs.edit().putString(after.key(), saved.toString()).commit()) throw new IOException("Couldn't keep this song correction.");
+        } catch (ClassCastException | JSONException unreadable) {
+            // apply() already ignores an unreadable entry, so there's nothing to keep.
+        }
+    }
+
     private Item selection(Track t) throws IOException {
         Item item = current.get(t.uri().toString());
         if (item != null) {

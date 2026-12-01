@@ -32,6 +32,7 @@ final class AutoLibrary {
     private record Ticket(String key, String stamp, long after, int failures) {}
     /** Bump when RecordingMatcher or AutoLyrics rules change so songs they missed are looked up again. */
     private static final int RULES = 5;
+    private static final String LEDGER = "auto_library_v1", LYRICS = "song-lyrics-v1";
 
     private final TrackCredits credits;
     private final Identifier identifier;
@@ -59,8 +60,8 @@ final class AutoLibrary {
                 Identifier identifier, Reader reader) {
         this.credits = credits; this.changed = changed; this.lyricsChanged = lyricsChanged; this.warnings = warnings;
         this.identifier = identifier; this.reader = reader;
-        ledger = ctx.getApplicationContext().getSharedPreferences("auto_library_v1", Context.MODE_PRIVATE);
-        directory = new File(ctx.getNoBackupFilesDir(), "song-lyrics-v1");
+        ledger = ctx.getApplicationContext().getSharedPreferences(LEDGER, Context.MODE_PRIVATE);
+        directory = new File(ctx.getNoBackupFilesDir(), LYRICS);
         worker.setRemoveOnCancelPolicy(true);
     }
 
@@ -119,14 +120,11 @@ final class AutoLibrary {
                 String id = snapshot.resolved.info(shown).recordingId();
                 boolean lyrics = !id.isEmpty();
                 String key = hash(info.source().key()) + (lyrics ? ":lyrics" : ":recording");
-                // Keeps the trailing "true" so lyrics saved before lookups became always-on stay valid.
-                String stamp = hash(raw.uri() + "\n" + info.source() + "\n" + raw.title() + "\n" + raw.artist() + "\n" + raw.album()
-                        + "\n" + raw.duration() + (lyrics ? "\n" + id + "\n" + shown.title() + "\n" + shown.artist() + "\n"
-                        + shown.album() + "\ntrue" : ""));
+                String stamp = stamp(raw, info.source(), id, shown);
                 Ticket ticket = readTicket(key, stamp);
                 if (lyrics && ticket.after == Long.MAX_VALUE) {
                     if (needsText(shown, id, first)) {
-                        AutoLyrics.Text saved = readText(key, stamp);
+                        AutoLyrics.Text saved = readText(directory, key, stamp);
                         if (saved != null) { display(snapshot, shown, id, saved); continue; }
                     } else continue;
                 } else if (ticket.after > System.currentTimeMillis()) {
@@ -139,7 +137,7 @@ final class AutoLibrary {
                         check(epochTicket);
                         if (!stillCurrent(snapshot, raw, info, id)) continue;
                         if (text != null) {
-                            saveText(key, stamp, text);
+                            saveText(directory, key, stamp, text);
                             store(ticket, Long.MAX_VALUE, 0); display(snapshot, shown, id, text);
                         } else {
                             long until = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(7);
@@ -238,9 +236,9 @@ final class AutoLibrary {
         String value = new JSONArray().put(t.stamp).put(after).put(failures).put(RULES).toString();
         if (!ledger.edit().putString(t.key, value).commit()) throw new IOException("Couldn't save song lookup state.");
     }
-    private File path(String key) { return new File(directory, key.substring(0, key.indexOf(':')) + ".json"); }
-    private AutoLyrics.Text readText(String key, String stamp) throws IOException {
-        try (InputStream input = new AtomicFile(path(key)).openRead()) {
+    private static File path(File directory, String key) { return new File(directory, key.substring(0, key.indexOf(':')) + ".json"); }
+    private static AutoLyrics.Text readText(File directory, String key, String stamp) throws IOException {
+        try (InputStream input = new AtomicFile(path(directory, key)).openRead()) {
             java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096]; int n;
             while ((n = input.read(buf)) != -1) {
@@ -250,18 +248,46 @@ final class AutoLibrary {
             JSONArray row = new JSONArray(new String(data.toByteArray(), StandardCharsets.UTF_8));
             return row.getString(0).equals(stamp) ? new AutoLyrics.Text(row.getString(1), row.getString(2)) : null;
         } catch (FileNotFoundException e) {
-            if (path(key).exists()) throw e;
+            if (path(directory, key).exists()) throw e;
             return null;
         } catch (JSONException e) { throw new IOException("Unreadable saved lyrics.", e); }
     }
-    private void saveText(String key, String stamp, AutoLyrics.Text text) throws IOException {
+    private static void saveText(File directory, String key, String stamp, AutoLyrics.Text text) throws IOException {
         Files.createDirectories(directory.toPath());
-        AtomicFile file = new AtomicFile(path(key));
+        AtomicFile file = new AtomicFile(path(directory, key));
         FileOutputStream out = file.startWrite();
         try {
             out.write(new JSONArray().put(stamp).put(text.body()).put(text.source()).toString().getBytes(StandardCharsets.UTF_8));
             file.finishWrite(out);
         } catch (IOException e) { file.failWrite(out); throw e; }
+    }
+    private static String stamp(Track raw, Library.Source source, String id, Track shown) {
+        // Keeps the trailing "true" so lyrics saved before lookups became always-on stay valid.
+        return hash(raw.uri() + "\n" + source + "\n" + raw.title() + "\n" + raw.artist() + "\n" + raw.album()
+                + "\n" + raw.duration() + (id.isEmpty() ? "" : "\n" + id + "\n" + shown.title() + "\n" + shown.artist() + "\n"
+                + shown.album() + "\ntrue"));
+    }
+
+    /** Keeps lookup results when only the file's bytes changed (an embedded cover) and they were saved for {@code before}. */
+    static void restamp(Context ctx, Track raw, Library.Source before, Library.Source after, String id, Track shown) throws IOException {
+        if (before.equals(after) || !before.key().equals(after.key())) return;
+        SharedPreferences ledger = ctx.getApplicationContext().getSharedPreferences(LEDGER, Context.MODE_PRIVATE);
+        SharedPreferences.Editor edit = ledger.edit();
+        boolean moved = false;
+        for (String lookup : id.isEmpty() ? new String[]{""} : new String[]{"", id}) {
+            String key = hash(before.key()) + (lookup.isEmpty() ? ":recording" : ":lyrics");
+            String from = stamp(raw, before, lookup, shown), to = stamp(raw, after, lookup, shown);
+            String data = ledger.getString(key, null);
+            try {
+                JSONArray row = data == null ? null : new JSONArray(data);
+                if (row != null && from.equals(row.getString(0))) { edit.putString(key, row.put(0, to).toString()); moved = true; }
+            } catch (JSONException e) { throw new IOException("Unreadable song lookup state.", e); }
+            if (lookup.isEmpty()) continue;
+            File directory = new File(ctx.getNoBackupFilesDir(), LYRICS);
+            AutoLyrics.Text text = readText(directory, key, from);
+            if (text != null) saveText(directory, key, to, text);
+        }
+        if (moved && !edit.commit()) throw new IOException("Couldn't save song lookup state.");
     }
     private static String hash(String s) {
         try {

@@ -557,6 +557,7 @@ public final class MainActivity extends ComponentActivity {
             library.update(result, false);
             player.refreshMetadata();
             if (!failedCredits) autoLibrary.submit(visible, result);
+            if (!failedCredits) CoverMigration.start(this);
             if (failedCredits && !creditReadFailed) message(CREDIT_WARNING);
             creditReadFailed = failedCredits;
             if (rescan) { rescan = false; creditsDirty = false; refresh(); }
