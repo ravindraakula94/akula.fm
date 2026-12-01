@@ -99,6 +99,10 @@ python3 -B native/bundle.py verify \
   --apk app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
+An APK may package a subset of the four ABIs, but every ABI it contains
+must be complete. Release APKs contain only `arm64-v8a`; debug (Preview)
+APKs keep all four so they also run on x86 emulators.
+
 For an intentional input change, build all components, generate a **candidate**
 lock outside this directory with `bundle.py candidate --sources <cache>/sources
 --output <candidate.json>`, inspect the differences, and test the resulting

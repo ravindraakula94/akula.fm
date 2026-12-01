@@ -34,6 +34,21 @@ class ApkCorrespondenceTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Undeclared native file or archive"):
                         bundle.verify_apk(apk, {"payloads": {}})
 
+    def test_apk_may_package_only_some_complete_abis(self):
+        tools = ("python", "ffmpeg")
+        locked = {f"lib/{abi}/lib{tool}.so": hashlib.sha256(f"{abi} {tool}".encode()).hexdigest()
+                  for abi in ("arm64-v8a", "x86_64") for tool in tools}
+        with TemporaryDirectory() as d:
+            apk = Path(d) / "app.apk"
+            self.apk(apk, {f"lib/arm64-v8a/lib{tool}.so": f"arm64-v8a {tool}".encode() for tool in tools})
+            self.assertEqual(bundle.verify_apk(apk, {"payloads": locked}), ["arm64-v8a"])
+            for files, error in (({"lib/arm64-v8a/libpython.so": b"arm64-v8a python"}, "mismatch: lib/arm64-v8a/libffmpeg.so"),
+                                 ({}, "No supported native ABI")):
+                with self.subTest(error=error):
+                    self.apk(apk, files)
+                    with self.assertRaisesRegex(ValueError, error):
+                        bundle.verify_apk(apk, {"payloads": locked})
+
 
 if __name__ == "__main__":
     unittest.main()

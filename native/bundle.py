@@ -193,9 +193,9 @@ def package(runtime, sources, output, data):
 
 
 def verify_apk(apk, data):
+    """Return the ABIs packaged in the APK; each must be complete and match the lock."""
     app_licenses = {"assets/licenses/" + p.relative_to(ROOT / "licenses").as_posix(): file_hash(p)
                     for p in files_under(ROOT / "licenses")}
-    expected = {**data["payloads"], **app_licenses, "assets/licenses/LICENSE": file_hash(ROOT / "LICENSE")}
     with ZipFile(apk) as z:
         entries = unique_entries(z)
         actual = {}
@@ -208,7 +208,13 @@ def verify_apk(apk, data):
                     if (entry.lower().endswith(".so") or header.startswith((b"\x7fELF", b"PK\x03\x04"))
                             or header.startswith(b"#!") and b"PK\x03\x04" in header):
                         raise ValueError(f"Undeclared native file or archive inside APK: {entry}")
-        same("APK payloads and notices", actual, expected)
+    abis = sorted({e.split("/")[1] for e in actual if e.startswith("lib/") and e.count("/") == 2} & ABIS.keys())
+    if not abis:
+        raise ValueError("No supported native ABI inside APK")
+    payloads = {k: v for k, v in data["payloads"].items() if not k.startswith("lib/") or k.split("/")[1] in abis}
+    expected = {**payloads, **app_licenses, "assets/licenses/LICENSE": file_hash(ROOT / "LICENSE")}
+    same("APK payloads and notices", actual, expected)
+    return abis
 
 
 def main():
@@ -239,7 +245,7 @@ def main():
     else:
         verify_sources(args.bundle, data)
         if args.apk:
-            verify_apk(args.apk, data)
+            print(f"Verified APK native ABIs: {', '.join(verify_apk(args.apk, data))}")
     print(f"Verified {args.action}: {len(ELFS)} executables, {len(ARCHIVES)} Python archives, "
           f"{len(data['sources'])} locked source inputs.")
 

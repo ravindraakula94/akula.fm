@@ -4,7 +4,9 @@ For a screen-by-screen inventory of the released app, see the [UI feature checkl
 
 Building `assembleRelease` produces an unsigned APK; it does not publish
 a GitHub release. The source-built Android Python and FFmpeg runtime ships
-with its matching sources and notices.
+with its matching sources and notices. Release APKs are shrunk with R8 and
+contain only the `arm64-v8a` runtime, for 64-bit ARM phones. Debug (Preview)
+APKs are not shrunk and keep all four ABIs, so they also run on x86 emulators.
 
 A local Android music player. Build the [native downloader](./native/README.md)
 first (`bash native/build.sh` on an x86-64 Linux host or in WSL2). Then build
@@ -231,7 +233,7 @@ and notices for what we ship, not a wrapper around prebuilt binaries.
 Run [the source preflight](./scripts/Test-ReleaseSources.ps1) on the actual
 APK with `-Apk` and `-NativeSources` **before signing**. It checks the archive
 and every packaged native file against the trusted checkout, including the
-two Python ZIPs. The [older prebuilt audit](./third-party/downloader/README.md)
+two Python ZIPs. Every ABI in the APK must be complete. The [older prebuilt audit](./third-party/downloader/README.md)
 is historical evidence only and never satisfies this check. The project's
 software license does not grant permission to download media.
 
