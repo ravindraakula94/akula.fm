@@ -77,9 +77,13 @@ final class LibraryPage {
         LinearLayout.LayoutParams findParams = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
         findParams.setMarginStart(ui.dp(8));
         groupBar.addView(findMore, findParams);
-        controls.addView(groupBar, Ui.MATCH, Ui.WRAP);
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+        barParams.topMargin = ui.dp(8);
+        controls.addView(groupBar, barParams);
         permission = ui.pill("Allow device audio", false, app::requestAudio);
-        controls.addView(permission, Ui.WRAP, Ui.WRAP);
+        LinearLayout.LayoutParams permissionParams = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
+        permissionParams.topMargin = ui.dp(8);
+        controls.addView(permission, permissionParams);
         info = ui.text("", 13, Ui.SOFT);
         controls.addView(info);
         list = new ListView(app);
@@ -182,7 +186,8 @@ final class LibraryPage {
                 String artist = Library.credit(t.artist()), album = Library.albumName(t.album());
                 String detail = (artist.isEmpty() ? "Artist not tagged" : artist) + (album.isEmpty() ? "" : "  \u00b7  " + album);
                 rows.add(new Ui.Row(t.title(), detail, t.duration() > 0 ? Track.time(t.duration()) : "", null,
-                        () -> app.player.play(queue, t), () -> app.playlists.trackOptions(t, () -> app.hideTrack(t), () -> app.deleteTrack(t))));
+                        () -> app.player.play(queue, t),
+                        () -> app.playlists.trackOptions(t, () -> app.songDetails(t), () -> app.hideTrack(t), () -> app.deleteTrack(t))));
             }
         }
         String label;
@@ -198,7 +203,11 @@ final class LibraryPage {
         else label = rows.size() + (grouped ? mode == 1 ? " artist" : " album" : " track") + (rows.size() == 1 ? "" : "s");
         String warning = app.lookupWarning();
         if (!warning.isEmpty()) label += "\n" + warning;
-        ui.status(info, label, rows.isEmpty() || !scan.warning().isEmpty() || !warning.isEmpty());
+        boolean notice = rows.isEmpty() || !scan.warning().isEmpty() || !warning.isEmpty();
+        ui.status(info, label, notice);
+        LinearLayout.LayoutParams infoParams = (LinearLayout.LayoutParams) info.getLayoutParams();
+        int infoTop = notice ? ui.dp(8) : 0;
+        if (infoParams.topMargin != infoTop) { infoParams.topMargin = infoTop; info.setLayoutParams(infoParams); }
         ui.rows(list, rows);
         app.syncBack();
     }

@@ -1,12 +1,15 @@
 package fm.akula.player;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -15,14 +18,23 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.NestedScrollView;
 import java.util.List;
 
@@ -289,5 +301,204 @@ final class Ui {
         v.setImageDrawable(new Glyph(dp(size), mark, color)); v.setScaleType(ImageView.ScaleType.CENTER);
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return v;
+    }
+
+    LinearLayout block(int padding) {
+        LinearLayout v = col();
+        v.setBackground(shape(PANEL, 16));
+        v.setClipToOutline(true);
+        pad(v, padding, padding);
+        return v;
+    }
+    LinearLayout pills(Button... pills) {
+        boolean stack = largeType();
+        LinearLayout v = stack ? col() : row();
+        for (int i = 0; i < pills.length; i++) {
+            LinearLayout.LayoutParams size = stack ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(0, WRAP, 1);
+            if (i > 0 && stack) size.topMargin = dp(8);
+            else if (i > 0) size.setMarginStart(dp(8));
+            v.addView(pills[i], size);
+        }
+        return v;
+    }
+    void link(LinearLayout block, String title, String detail, Runnable action) {
+        LinearLayout row = option(block, title, detail, action);
+        row.setMinimumHeight(dp(60));
+        row.setPaddingRelative(dp(16), dp(10), dp(8), dp(10));
+        row.addView(marker(Glyph.Mark.FORWARD, 16, SOFT), dp(32), dp(32));
+    }
+    /** A tappable row in a {@link #block}, announced as a button, with an optional detail under its title. */
+    LinearLayout option(LinearLayout block, String title, String detail, Runnable action) {
+        rule(block);
+        LinearLayout row = row();
+        row.setBackground(press(Color.TRANSPARENT, 0));
+        row.setMinimumHeight(dp(56));
+        row.setPaddingRelative(dp(16), dp(10), dp(16), dp(10));
+        row.setFocusable(true);
+        row.setOnClickListener(v -> action.run());
+        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(Button.class.getName());
+            }
+        });
+        LinearLayout names = col();
+        TextView name = text(title, 16, INK);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        names.addView(name);
+        if (detail != null && !detail.isEmpty()) names.addView(text(detail, 13, SOFT));
+        grow(row, names);
+        block.addView(row, MATCH, WRAP);
+        return row;
+    }
+    /** A checkbox row in a {@link #block}, using Android's checkbox mark in mint. */
+    CheckBox check(LinearLayout block, String label, boolean on) {
+        rule(block);
+        TypedArray theme = ctx.obtainStyledAttributes(new int[]{android.R.attr.listChoiceIndicatorMultiple});
+        Drawable mark = theme.getDrawable(0);
+        theme.recycle();
+        CheckBox box = new CheckBox(ctx);
+        box.setBackground(press(Color.TRANSPARENT, 0));
+        box.setButtonDrawable(null);
+        box.setCompoundDrawablesRelativeWithIntrinsicBounds(mark, null, null, null);
+        box.setCompoundDrawableTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{MINT, SOFT}));
+        box.setCompoundDrawablePadding(dp(10));
+        box.setPaddingRelative(dp(9), dp(8), dp(16), dp(8));
+        box.setMinHeight(dp(56));
+        box.setText(label); box.setTextSize(15); box.setTextColor(INK);
+        box.setChecked(on);
+        block.addView(box, MATCH, WRAP);
+        return box;
+    }
+    void rule(LinearLayout block) {
+        if (block.getChildCount() == 0) return;
+        View rule = new View(ctx);
+        rule.setBackgroundColor(0xff293735);
+        LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(MATCH, dp(1));
+        line.setMarginStart(dp(16)); line.setMarginEnd(dp(16));
+        block.addView(rule, line);
+    }
+    Card card(String eyebrow, String title) { return new Card(eyebrow, title); }
+    /** A card about one song or video, whose long name gets a smaller heading and an optional line under it. */
+    Card menu(String eyebrow, String title, String detail) {
+        Card card = new Card(eyebrow, title);
+        card.heading.setTextSize(20);
+        card.heading.setMaxLines(3);
+        card.heading.setEllipsize(TextUtils.TruncateAt.END);
+        if (detail != null && !detail.isEmpty()) {
+            TextView line = text(detail, 14, SOFT);
+            singleLine(line);
+            card.body.addView(line);
+        }
+        return card;
+    }
+    /** Asks before {@code action}, which runs after the card closes. */
+    void confirm(String eyebrow, String title, String message, String label, Runnable action) {
+        Card card = new Card(eyebrow, title);
+        card.message(message);
+        card.action("Cancel", false, null);
+        card.action(label, true, action);
+        card.show();
+    }
+    void notice(String eyebrow, String title, String message) {
+        Card card = new Card(eyebrow, title);
+        card.message(message);
+        card.action("Close", false, null);
+        card.show();
+    }
+
+    final class Card {
+        final Dialog dialog = new Dialog(ctx);
+        final TextView heading;
+        final LinearLayout body = col();
+        private final LinearLayout content = col(), actions = row();
+        private LinearLayout options;
+
+        private Card(String eyebrow, String title) {
+            boolean compact = shortLandscape();
+            int side = compact ? 16 : 20;
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            dialog.setTitle(title);
+            content.setPadding(dp(side), dp(compact ? 14 : 20), dp(side), dp(4));
+            content.addView(eyebrow(eyebrow));
+            heading = heading(title);
+            heading.setTextSize(compact ? 22 : 26);
+            content.addView(heading);
+            gap(content, 6);
+            content.addView(body, MATCH, WRAP);
+            ScrollView scroll = new ScrollView(ctx);
+            scroll.setVerticalFadingEdgeEnabled(true);
+            scroll.setFadingEdgeLength(dp(24));
+            scroll.addView(content, MATCH, WRAP);
+            actions.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            actions.setPadding(dp(side), dp(8), dp(side), dp(compact ? 12 : 16));
+            LinearLayout sheet = col();
+            GradientDrawable surface = shape(BG, 24);
+            surface.setStroke(dp(1), 0xff293735);
+            sheet.setBackground(surface);
+            sheet.setClipToOutline(true);
+            sheet.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
+            sheet.addView(actions, MATCH, WRAP);
+            dialog.setContentView(sheet);
+        }
+        Runnable closing(Runnable action) { return () -> { dialog.dismiss(); action.run(); }; }
+        TextView message(String value) {
+            TextView v = text(value, 15, SOFT);
+            body.addView(v);
+            return v;
+        }
+        /** Adds a row to the card's menu. Tapping it closes the card, then runs {@code action}. */
+        LinearLayout option(String title, String detail, Runnable action) {
+            if (options == null) {
+                gap(body, body.getChildCount() > 0 ? 14 : 8);
+                options = block(0);
+                body.addView(options, MATCH, WRAP);
+            }
+            return Ui.this.option(options, title, detail, closing(action));
+        }
+        Button action(String label, boolean primary, Runnable action) {
+            return add(pill(label, primary, action == null ? dialog::dismiss : closing(action)));
+        }
+        /** Adds a pill that leaves the card open, so a form can show an error or close itself. */
+        Button stay(String label, boolean primary, Runnable action) { return add(pill(label, primary, action)); }
+        private Button add(Button pill) {
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(WRAP, WRAP);
+            if (actions.getChildCount() > 0) size.setMarginStart(dp(8));
+            actions.addView(pill, size);
+            return pill;
+        }
+        void show() {
+            int count = actions.getChildCount();
+            if (count == 0) {
+                actions.setVisibility(View.GONE);
+                content.setPadding(content.getPaddingLeft(), content.getPaddingTop(), content.getPaddingRight(),
+                        dp(shortLandscape() ? 12 : 16));
+            } else if (count > 1 && largeType() && !shortLandscape()) {
+                // Stacked like Android's own dialog buttons: full width, main action on top.
+                View[] pills = new View[count];
+                for (int i = 0; i < count; i++) pills[i] = actions.getChildAt(count - 1 - i);
+                actions.removeAllViews();
+                actions.setOrientation(LinearLayout.VERTICAL);
+                for (int i = 0; i < count; i++) {
+                    LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(MATCH, WRAP);
+                    if (i > 0) size.topMargin = dp(8);
+                    actions.addView(pills[i], size);
+                }
+            }
+            Window window = dialog.getWindow();
+            WindowCompat.setDecorFitsSystemWindows(window, true);
+            window.setBackgroundDrawable(new InsetDrawable(new ColorDrawable(Color.TRANSPARENT), 0, dp(16), 0, dp(16)));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(.65f);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            View root = ctx.getWindow().getDecorView();
+            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(root);
+            Insets bars = insets == null ? Insets.NONE : insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            int screen = root.getWidth() > 0 ? root.getWidth() : ctx.getResources().getDisplayMetrics().widthPixels;
+            dialog.show();
+            window.setLayout(Math.min(dp(shortLandscape() ? 560 : 440), screen - bars.left - bars.right - dp(32)),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
     }
 }

@@ -33,19 +33,15 @@ public class DataTest {
             assertEquals("audio-high", DownloaderRuntime.run(ctx, work.toFile(), request));
         } finally { AudioDownload.clean(work); }
     }
-    @Test public void videoImportsResolveSingleWatchUrlsAndRetainSafeDirectLinks() {
-        assertEquals("media.example.org", AudioDownload.link("https://media.example.org/clip.mp4").getHost());
-        String canonical = "https://www.youtube.com/watch?v=abc12345_-X";
-        for (String url : new String[]{canonical + "&list=not-the-whole-playlist",
-                "https://youtu.be/abc12345_-X?si=tracking", "https://music.youtube.com/watch?v=abc12345_-X",
-                "https://youtube.com/shorts/abc12345_-X", "https://www.youtube-nocookie.com/embed/abc12345_-X"}) {
-            assertEquals(canonical, AudioDownload.link(url).toString());
+    @Test public void discoverRejectsPastedLinksButSearchesNamesWithDotsAndSlashes() {
+        for (String link : new String[]{"https://www.youtube.com/watch?v=abc12345_-X", "HTTPS://media.example.org/clip.mp4",
+                "file:///music/song", "www.youtube.com/watch?v=abc12345_-X", "youtu.be/abc12345_-X",
+                "m.youtube.com/watch?v=abc12345_-X", " music.youtube.com/playlist?list=x ", "youtube.com"}) {
+            assertTrue(link, DiscoverPage.looksLikeLink(link));
         }
-        for (String url : new String[]{"file:///music/song", "http://127.0.0.1/clip", "https://key@media.example.org/clip",
-                "https://key@www.youtube.com/watch?v=abc12345_-X", "https://www.youtube.com/playlist?list=not-a-video",
-                "https://youtube.com/channel/music", "https://youtu.be/invalid"}) {
-            try { AudioDownload.link(url); fail("Unexpectedly accepted " + url); }
-            catch (IllegalArgumentException expected) { assertNotNull(expected.getMessage()); }
+        for (String search : new String[]{"will.i.am", "AC/DC Back in Black", "Mr. Brightside", "youtube.com rewind",
+                "Panic! at the Disco"}) {
+            assertFalse(search, DiscoverPage.looksLikeLink(search));
         }
     }
     @Test public void playlistOrderAndMembershipSurviveReopen() {
@@ -138,13 +134,7 @@ public class DataTest {
         assertEquals("Lockup Track", rows.get(2).title());
         assertEquals("Artist Channel", rows.get(2).channel());
         assertEquals("https://i.ytimg.com/vi/ghi11223_-Z/mqdefault.jpg", rows.get(2).thumbnail());
-        YouTube.Video pasted = YouTube.fromLink("https://youtu.be/abc12345_-X?si=example");
-        assertNotNull(pasted);
         assertEquals("https://www.youtube.com/watch?v=abc12345_-X", rows.get(0).url());
-        assertEquals(rows.get(0).url(), pasted.url());
-        assertNull(YouTube.fromLink("https://youtube.com.example/watch?v=abc12345_-X"));
-        assertNull(YouTube.fromLink("https://user@youtube.com/watch?v=abc12345_-X"));
-        assertNull(YouTube.fromLink("https://youtube.com/watch?v=invalid"));
         assertTrue(YouTube.errorMessage(429, "").contains("rate-limiting"));
     }
     @Test public void discoveryExtractsInitialDataAndFallsBackWhenInnerTubeFails() throws Exception {

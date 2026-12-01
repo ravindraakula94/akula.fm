@@ -43,6 +43,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -158,16 +159,8 @@ public class DeviceTest {
         String url = "https://raw.githubusercontent.com/mdn/interactive-examples/c5005c107a373b57110db39469c1627456bc0a0e/"
                 + "live-examples/media/cc0-videos/friday.mp4";
         Uri saved = null;
-        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
-            find(By.text("Discover")).click();
-            find(By.clazz("android.widget.EditText")).setText(url);
-            find(By.text("Search")).click();
-            find(By.text(Pattern.compile("Save audio", Pattern.CASE_INSENSITIVE))).click();
-            UiObject2 result = device.wait(Until.findObject(By.text(Pattern.compile("(Saved |Save failed:).*"))), 120000);
-            assertNotNull("Import never reported its result", result);
-            String status = result.getText();
-            assertTrue(status, status.startsWith("Saved ") && status.endsWith(" to Music/akula.fm"));
-            String name = status.substring(6, status.length() - " to Music/akula.fm".length());
+        try {
+            String name = AudioDownload.save(ctx, URI.create(url), DownloaderRuntime::run, null).name();
             Uri media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
             try (Cursor c = ctx.getContentResolver().query(media, new String[]{"_id","is_pending","_size"},
                     "relative_path=? AND _display_name=?", new String[]{AudioDownload.DIRECTORY, name}, null)) {
@@ -188,8 +181,10 @@ public class DeviceTest {
             Library.Scan ownImports = Library.read(ctx.getContentResolver(), false, null, new CancellationSignal());
             assertTrue("Import missing from the library without broad audio access", ownImports.tracks().stream()
                     .anyMatch(t -> ContentUris.parseId(t.uri()) == mediaId));
-            find(By.text("Library")).click();
-            find(By.textStartsWith("friday"));
+            try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+                find(By.text("Library")).click();
+                find(By.textStartsWith("friday"));
+            }
             Log.i("AkulaDeviceTest", "Imported CC0 video as playable audio: " + name);
         } finally { if (saved != null) ctx.getContentResolver().delete(saved, null, null); }
     }
@@ -255,7 +250,7 @@ public class DeviceTest {
             find(By.desc("More options for " + title)).click();
             find(By.text("+ New playlist")).click();
             find(By.clazz("android.widget.EditText")).setText(name);
-            find(By.res("android", "button1")).click();
+            find(By.text("Create")).click();
             find(By.text("Playlists")).click();
             find(By.text(name)).click();
             find(By.text(title)).click();
@@ -302,7 +297,11 @@ public class DeviceTest {
     private boolean playing(MediaController c) {
         return c.getPlaybackState() != null && c.getPlaybackState().getState() == PlaybackState.STATE_PLAYING;
     }
-    @Test public void pastedVideoShowsOnlyOpenAndDownloadAndOpensCanonicalUrl() throws Exception {
+    @Test public void pastedLinkIsRejectedWhileSearchResultsOpenTheirCanonicalWatchUrl() throws Exception {
+        String id = "abc12345_-X";
+        AtomicInteger apiCalls = new AtomicInteger();
+        AtomicReference<DiscoverPage> screen = new AtomicReference<>();
+        AtomicReference<LinearLayout> root = new AtomicReference<>();
         AtomicReference<Uri> opened = new AtomicReference<>();
         Instrumentation.ActivityMonitor browser = new Instrumentation.ActivityMonitor() {
             @Override public Instrumentation.ActivityResult onStartActivity(Intent intent) {
@@ -312,20 +311,62 @@ public class DeviceTest {
             }
         };
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
-            find(By.text("Discover")).click();
-            assertFalse(device.hasObject(By.text("Open YouTube")));
-            find(By.clazz("android.widget.EditText")).setText("https://youtu.be/abc12345_-X?si=example");
-            find(By.text("Search")).click();
-            find(By.text("Download"));
-            assertFalse(device.hasObject(By.text("Share link")));
-            assertFalse(device.hasObject(By.text("Copy link")));
-            instr.addMonitor(browser);
             try {
-                find(By.text("Open YouTube")).click();
-                await("YouTube did not open", () -> opened.get() != null);
-                assertEquals("https://www.youtube.com/watch?v=abc12345_-X", opened.get().toString());
-            } finally { instr.removeMonitor(browser); }
+                activity.onActivity(a -> {
+                    Ui ui = new Ui(a); LinearLayout container = ui.col();
+                    YouTube api = new YouTube() {
+                        @Override String postInnerTube(String query) throws java.io.IOException {
+                            apiCalls.incrementAndGet();
+                            if (!"piano & drums".equals(query)) throw new java.io.IOException("Searched for " + query);
+                            return "{\"contents\":[{\"videoRenderer\":{\"videoId\":\"" + id + "\","
+                                    + "\"title\":{\"simpleText\":\"Fixture result\"},"
+                                    + "\"ownerText\":{\"simpleText\":\"Fixture channel\"}}}]}";
+                        }
+                    };
+                    DiscoverPage page = new DiscoverPage(a, ui, api, (app, work, options) -> {
+                        throw new java.io.IOException("Nothing should download.");
+                    });
+                    screen.set(page); root.set(container); page.build(container, ""); a.setContentView(container);
+                });
+                assertFalse(device.hasObject(By.text("Open YouTube")));
+                find(By.clazz("android.widget.EditText")).setText("https://youtu.be/" + id + "?si=example");
+                find(By.text("Search")).click();
+                String rejected = "Links aren't supported. Search by song, artist or album.";
+                await("Pasted link wasn't rejected", () -> onMain(() -> rejected.contentEquals(
+                        String.valueOf(firstField(root.get()).getError()))));
+                SystemClock.sleep(500);
+                assertFalse(device.hasObject(By.text("Open YouTube")));
+                assertFalse(device.hasObject(By.text("Download")));
+                assertFalse(device.hasObject(By.textContains("Save audio")));
+                assertEquals(0, apiCalls.get());
+
+                find(By.clazz("android.widget.EditText")).setText("piano & drums");
+                find(By.text("Search")).click();
+                find(By.text("Fixture result")).click();
+                UiObject2 menu = find(By.clazz("android.widget.ScrollView").hasDescendant(By.text("YOUTUBE VIDEO")));
+                assertNotNull(menu.findObject(By.text("Fixture result")));
+                assertNotNull(menu.findObject(By.text("Fixture channel")));
+                assertNotNull(menu.findObject(By.text("Download")));
+                assertFalse(device.hasObject(By.text("Share link")));
+                assertFalse(device.hasObject(By.text("Copy link")));
+                instr.addMonitor(browser);
+                try {
+                    menu.findObject(By.text("Open YouTube")).click();
+                    await("YouTube did not open", () -> opened.get() != null);
+                    assertEquals("https://www.youtube.com/watch?v=" + id, opened.get().toString());
+                } finally { instr.removeMonitor(browser); }
+                assertEquals(1, apiCalls.get());
+            } finally { activity.onActivity(a -> { if (screen.get() != null) screen.get().close(); }); }
         }
+    }
+    private static android.widget.EditText firstField(android.view.View view) {
+        if (view instanceof android.widget.EditText field) return field;
+        if (view instanceof android.view.ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) {
+                android.widget.EditText field = firstField(group.getChildAt(i));
+                if (field != null) return field;
+            }
+        return null;
     }
     @Test public void selectedDownloadFolderResolvesBeforeAndAfterMediaIndexing() throws Exception {
         instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33
@@ -334,7 +375,7 @@ public class DeviceTest {
         Uri download = publishWave(title);
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             find(By.desc("Folders")).click();
-            find(By.res("android", "button1")).click();
+            find(By.text("Choose folder")).click();
             find(By.text("AkulaTest")).click();
             find(By.text(Pattern.compile("Use this folder", Pattern.CASE_INSENSITIVE))).click();
             find(By.res("android", "button1")).click();
@@ -552,19 +593,18 @@ public class DeviceTest {
         Assume.assumeTrue("Opt in to a real Blender Foundation YouTube download with liveYoutubeSmoke=true",
                 "true".equals(InstrumentationRegistry.getArguments().getString("liveYoutubeSmoke")));
         Uri saved = null;
-        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
-            find(By.text("Discover")).click();
-            find(By.clazz("android.widget.EditText")).setText("https://youtu.be/aqz-KE-bpKQ");
-            find(By.text("Search")).click();
-            find(By.text("Download")).click();
-            UiObject2 result = device.wait(Until.findObject(By.text(Pattern.compile("(?s)(Saved |Save failed:).*"))), 180000);
-            assertNotNull("Watch download did not finish", result);
-            String status = result.getText();
-            Log.i("AkulaDeviceTest", "Live Blender watch-link outcome: " + status);
-            Assume.assumeFalse("YouTube explicitly denied an unauthenticated download on this test network",
-                    status.equals("Save failed: YouTube requires sign-in or verification for this video. Nothing was saved."));
-            assertTrue(status, status.startsWith("Saved ") && status.endsWith(" to Music/akula.fm"));
-            String name = status.substring(6, status.length() - " to Music/akula.fm".length());
+        try {
+            AudioDownload.Saved result;
+            try {
+                result = AudioDownload.save(ctx, URI.create("https://www.youtube.com/watch?v=aqz-KE-bpKQ"), DownloaderRuntime::run, null);
+            } catch (java.io.IOException e) {
+                Log.i("AkulaDeviceTest", "Live Blender watch-link outcome: " + e.getMessage());
+                Assume.assumeFalse("YouTube explicitly denied an unauthenticated download on this test network",
+                        "YouTube requires sign-in or verification for this video. Nothing was saved.".equals(e.getMessage()));
+                throw e;
+            }
+            String name = result.name();
+            Log.i("AkulaDeviceTest", "Live Blender watch-link outcome: saved " + name);
             Uri media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
             try (Cursor c = ctx.getContentResolver().query(media, new String[]{"_id", "_size"},
                     "relative_path=? AND _display_name=?", new String[]{AudioDownload.DIRECTORY, name}, null)) {

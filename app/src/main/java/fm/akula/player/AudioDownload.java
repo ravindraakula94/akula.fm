@@ -12,7 +12,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Path;
@@ -32,23 +31,6 @@ final class AudioDownload {
     interface CoverSource { Artwork.Cover fetch() throws IOException; }
     /** A published track and the cover found for it, which is inside the file when {@code embedded}. */
     record Saved(String name, Uri uri, Artwork.Cover cover, boolean embedded) {}
-
-    static URI link(String input) {
-        URI uri;
-        try { uri = new URI(input.trim()); }
-        catch (URISyntaxException e) { throw new IllegalArgumentException("Enter a valid HTTPS media link."); }
-        String host = uri.getHost();
-        if (host == null || uri.getUserInfo() != null || !"https".equalsIgnoreCase(uri.getScheme()))
-            throw new IllegalArgumentException("Enter an HTTPS media link without embedded credentials.");
-        YouTube.Video video = YouTube.fromLink(uri.toASCIIString());
-        if (video != null) return URI.create(video.url());
-        String domain = host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
-        for (String service : new String[]{"youtube.com", "youtu.be", "youtube-nocookie.com"}) {
-            if (domain.equals(service) || domain.endsWith("." + service))
-                throw new IllegalArgumentException("Paste a link to one YouTube video, not a channel or playlist.");
-        }
-        return uri;
-    }
 
     static Saved save(Context context, URI link, Engine engine, CoverSource source) throws IOException, InterruptedException {
         Context app = context.getApplicationContext();

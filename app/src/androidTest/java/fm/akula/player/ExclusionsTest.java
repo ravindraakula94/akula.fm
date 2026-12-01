@@ -37,7 +37,7 @@ import java.util.concurrent.Callable;
 public class ExclusionsTest {
     private static final BySelector FOLDERS_DIALOG = By.clazz("android.widget.ScrollView")
             .hasDescendant(By.textStartsWith("Music and Downloads are read automatically"));
-    private static final BySelector CHOICES = By.clazz("android.widget.ListView").hasDescendant(By.checkable(true));
+    private static final BySelector CHOICES = By.clazz("android.widget.ScrollView").hasDescendant(By.checkable(true));
     private final Instrumentation instr = InstrumentationRegistry.getInstrumentation();
     private final Context ctx = instr.getTargetContext();
     private final UiDevice device = UiDevice.getInstance(instr);
@@ -263,7 +263,7 @@ public class ExclusionsTest {
                 scrollTo(CHOICES, By.text(subChoice).checked(true)).click();
                 device.waitForIdle();
                 assertTrue("Subfolder unchecked while its folder is checked", device.hasObject(By.text(subChoice).checked(true)));
-                find(By.res("android", "button1")).click();
+                find(By.text("Save")).click();
                 await("Songs in the excluded folder still appear in Library", () -> !device.hasObject(row) && !device.hasObject(subRow));
                 assertEquals(Collections.singletonList("primary:" + folder), new Exclusions(ctx).folders());
                 find(By.desc("Folders")).click();
@@ -271,7 +271,7 @@ public class ExclusionsTest {
                 scrollTo(CHOICES, By.text(subChoice).checked(true));
                 scrollTo(CHOICES, By.text(choice).checked(true)).click();
                 scrollTo(CHOICES, By.text(subChoice).checked(false));
-                find(By.res("android", "button1")).click();
+                find(By.text("Save")).click();
                 find(row);
                 find(subRow);
                 assertTrue(new Exclusions(ctx).folders().isEmpty());
@@ -297,16 +297,16 @@ public class ExclusionsTest {
             find(By.text("No patterns yet."));
             find(By.textStartsWith("Use * for any text")).getParent().findObject(By.clazz("android.widget.EditText")).setText(pattern);
             find(By.text("Excludes 1 song"));
-            find(By.res("android", "button1")).click();
+            find(By.text("Add")).click();
             find(By.text(pattern));
-            find(By.res("android", "button2")).click();
+            find(By.text("Close")).click();
             await("Song matching the pattern still appears in Library", () -> !device.hasObject(row));
             assertEquals(Collections.singletonList(pattern), new Exclusions(ctx).patterns());
             find(By.desc("Folders")).click();
             scrollTo(FOLDERS_DIALOG, By.text("Exclusion patterns (1)")).click();
             find(By.desc("Remove " + pattern)).click();
             find(By.text("No patterns yet."));
-            find(By.res("android", "button2")).click();
+            find(By.text("Close")).click();
             find(row);
             assertTrue(new Exclusions(ctx).patterns().isEmpty());
         } finally {

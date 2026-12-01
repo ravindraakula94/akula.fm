@@ -1,6 +1,5 @@
 package fm.akula.player;
 
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -18,6 +17,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -53,7 +53,7 @@ final class DiscoverPage {
         ui.gap(page, 8);
         LinearLayout search = ui.row();
         search.setBackground(ui.shape(Ui.PANEL, 16)); ui.pad(search, 4, 4);
-        query = ui.field("Search or paste a link");
+        query = ui.field("Song, artist or album");
         query.setText(previous);
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         query.setOnEditorActionListener((v, action, event) -> {
@@ -61,12 +61,16 @@ final class DiscoverPage {
             return false;
         });
         ui.grow(search, query);
-        search.addView(ui.pill("Search", true, this::submit));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
+        searchParams.setMarginStart(ui.dp(4));
+        search.addView(ui.pill("Search", true, this::submit), searchParams);
         page.addView(search);
         downloadStatus = ui.text("", 14, Ui.SOFT);
         downloadStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         downloadStatus.setVisibility(View.GONE);
-        page.addView(downloadStatus);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+        statusParams.topMargin = ui.dp(8);
+        page.addView(downloadStatus, statusParams);
         hint = ui.text(ctx.getString(R.string.discover_ready), 14, Ui.SOFT);
         hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         ui.pad(hint, 3, 10); page.addView(hint);
@@ -92,24 +96,16 @@ final class DiscoverPage {
         if (busy) ctx.message("A download is already in progress.");
         return !busy;
     }
-    private void confirmSave(URI link) {
-        if (!available()) return;
-        new AlertDialog.Builder(ctx).setTitle("Save audio?")
-                .setMessage("Save the best available audio from " + link.getHost()
-                        + " to Music/akula.fm. Only save media you have permission to download.")
-                .setPositiveButton("Save audio", (d,w) -> startSave(link, null)).setNegativeButton("Cancel", null).show();
-    }
     private void startSave(URI file, YouTube.Video video) {
         if (!available()) return;
-        Bitmap thumbnail = video == null ? null : results.cached(video);
+        Bitmap thumbnail = results.cached(video);
         busy = true;
         downloadStatus.setVisibility(View.VISIBLE);
         ui.status(downloadStatus, ctx.getString(R.string.discover_downloading), true);
         list.setSelection(0);
         downloads.execute(() -> {
             try {
-                AudioDownload.Saved saved = AudioDownload.save(ctx, file, engine,
-                        video == null ? null : () -> Artwork.cover(video, thumbnail));
+                AudioDownload.Saved saved = AudioDownload.save(ctx, file, engine, () -> Artwork.cover(video, thumbnail));
                 if (!saved.embedded() && saved.cover() != null) {
                     try { Artwork.remember(ctx.getApplicationContext(), saved.uri(), saved.cover()); }
                     catch (IOException | RuntimeException e) {
@@ -136,15 +132,9 @@ final class DiscoverPage {
     }
     private void submit() {
         String q = query().trim();
-        if (q.isEmpty()) { query.setError("Enter a search or a YouTube link."); return; }
+        if (q.isEmpty()) { query.setError("Enter a song, artist or album."); return; }
+        if (looksLikeLink(q)) { query.setError("Links aren't supported. Search by song, artist or album."); return; }
         ctx.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(query.getWindowToken(), 0);
-        YouTube.Video link = YouTube.fromLink(q);
-        if (link != null) { select(link); return; }
-        if (q.contains("://")) {
-            try { confirmSave(AudioDownload.link(q)); }
-            catch (IllegalArgumentException e) { query.setError(e.getMessage()); }
-            return;
-        }
         cancel();
         int ticket = generation;
         results.replace(Collections.emptyList());
@@ -168,11 +158,18 @@ final class DiscoverPage {
             hint.setText(message);
         });
     }
+    /** Discover only searches, so a pasted web or YouTube address gets a hint instead of a search for its text. */
+    static boolean looksLikeLink(String q) {
+        String s = q.trim().toLowerCase(Locale.ROOT);
+        return s.contains("://") || s.startsWith("www.")
+                || s.matches("(?s)([a-z0-9-]+\\.)*(youtube\\.com|youtu\\.be|youtube-nocookie\\.com)([/?#].*)?");
+    }
     private void select(YouTube.Video video) {
-        new AlertDialog.Builder(ctx).setTitle(video.title())
-                .setItems(new String[]{"Open YouTube", "Download"}, (dialog, choice) -> {
-                    if (choice == 0) open(video.url()); else startSave(URI.create(video.url()), video);
-                }).show();
+        Ui.Card card = ui.menu("YOUTUBE VIDEO", video.title(), video.channel());
+        card.option("Open YouTube", "Watch it in the YouTube app or your browser", () -> open(video.url()));
+        card.option("Download", "Save its best available audio to Music/akula.fm",
+                () -> startSave(URI.create(video.url()), video));
+        card.show();
     }
     private void open(String url) {
         try { ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }

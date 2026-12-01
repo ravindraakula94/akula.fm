@@ -62,13 +62,14 @@ switch inside it. They can be reviewed independently.
 - [ ] `LIB-09` From a song's **More options**, choose **Remove from library** to hide unwanted recordings from Songs, Artists, Albums and automatic lookups without deleting the audio file.
 - [ ] `LIB-10` From a song's **More options**, choose **Delete from device** and confirm to permanently delete its audio file. The song also leaves the play queue and every playlist. Android asks for approval first when this installation didn't save the file, for example songs from another app or from before a reinstall.
 - [ ] `LIB-11` On an open artist or album, **Find more** switches to Discover and searches YouTube for that artist, or for the album name with its credit.
+- [ ] `LIB-12` From a Library song's **More options**, open **Song details** to inspect lookup status and logs, pick a suggested Apple catalog candidate, search Apple's catalog with an editable query, edit Title/Artist/Album manually, restore file tags, retry automatic lookup, inspect lyrics logs, choose suggested/searched LRCLIB lyrics, clear manual lyrics, retry lyrics lookup, or generate YouTube thumbnail candidates by track title and embed a chosen cover directly into the audio file.
 
 ### Library: automatic song info
 
 Automatic identification and online lyrics are **always on**; there is no setup card or settings. While the app is open, Apple receives recording search terms such as song title, artist and film, and LRCLIB receives a confirmed recording's title, artist, album and duration. Audio files, folder paths and playlists are never sent.
 
-- [ ] `AUTO-01` **Automatic recording identification** checks existing and newly added songs against Apple's catalog while the app is open. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs. Manual choices saved by earlier versions are respected.
-- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. Credits count as the same artist when they share a name, because LRCLIB often spells long film-song credits differently. Found words are saved in the app.
+- [ ] `AUTO-01` **Automatic recording identification** checks existing and newly added songs against Apple's catalog while the app is open and saves lookup diagnostics and top candidates per track. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs until you pick a candidate, search Apple's catalog, or edit details manually in **Song details**. Manual choices and edits are respected and never overwrite audio files.
+- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB, saving lookup diagnostics and candidate matches per track. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. Credits count as the same artist when they share a name, because LRCLIB often spells long film-song credits differently. When automatic lookup misses or hits conflicting candidates, open **Song details** to inspect the lyrics log, preview and apply a suggested candidate, or run a relaxed **Search LRCLIB** query; manual lyrics choices are kept and never overwritten automatically.
 
 ### Playlists
 
@@ -96,6 +97,7 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `PLAY-06` Toggle **Shuffle** and remember the choice for later playback sessions.
 - [ ] `PLAY-07` Cycle **Repeat off → Repeat all → Repeat one** and remember the choice.
 - [ ] `PLAY-08` Report player connection or file playback failures instead of leaving an unresponsive control without explanation.
+- [ ] `PLAY-09` Use **Song details** in the expanded sheet header to inspect or edit artist, album, lyrics, or cover art for the currently playing library song without closing Now Playing or stopping playback.
 
 ### Artwork and inline lyrics on the player card
 
@@ -111,15 +113,14 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 ### Discover: search and downloads
 
 - [ ] `DISC-01` Type a YouTube search and submit it with **Search** or the keyboard search action, with no API key setup.
-- [ ] `DISC-02` Show searching status, result counts, no-result messages and search errors; flag empty input or invalid links in the field.
+- [ ] `DISC-02` Show searching status, result counts, no-result messages and search errors; flag empty input or a pasted link in the field.
 - [ ] `DISC-03` Show each result's wide thumbnail, video title and channel; use a placeholder when the image is unavailable.
 - [ ] `DISC-04` Tap anywhere on a result to see two actions: **Open YouTube** and **Download**. Neither is a standalone button on the result row.
 - [ ] `DISC-05` **Open YouTube** hands the selected video to a compatible app or browser.
-- [ ] `DISC-06` **Download** saves the best available audio inside the app, extracting it from video when needed. No format picker, second confirmation or separate downloader app is required for a YouTube result.
-- [ ] `DISC-07` Paste a single YouTube video link to get the same **Open YouTube / Download** choices.
-- [ ] `DISC-08` Paste a direct HTTPS media-file link. Unlike a YouTube result, it shows **Save audio?** with the source host, destination and **Save audio / Cancel**.
-- [ ] `DISC-09` Show download/extraction status, cancellation or failure, and a message if another download is already running.
-- [ ] `DISC-10` On success, show the saved filename and `Music/akula.fm` destination, then refresh Library so the song can be played.
+- [ ] `DISC-06` **Download** saves the best available audio inside the app, extracting it from video when needed. No format picker, second confirmation or separate downloader app is required.
+- [ ] `DISC-07` Discover only searches. A pasted YouTube or web link isn't searched, opened or downloaded; the field asks for a song, artist or album instead.
+- [ ] `DISC-08` Show download/extraction status, cancellation or failure, and a message if another download is already running.
+- [ ] `DISC-09` On success, show the saved filename and `Music/akula.fm` destination, then refresh Library so the song can be played.
 
 ### Android playback surfaces
 
@@ -132,8 +133,10 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 
 ### Player and Library
 
-Now Playing uses a bottom sheet with artwork, a timeline, and labeled
-transport symbols; tap the mini-player to open it. Artwork is read locally
+Now Playing uses a bottom sheet with artwork, a timeline, labeled transport
+symbols, and a subtle **Song details** button in the header to inspect or edit
+the current song's artist, album, lyrics, or cover live without stopping
+playback; tap the mini-player to open it. Artwork is read locally
 during playback. Files with no artwork use the illustrated sleeve.
 Library and Playlists use numbered song rows with right-aligned durations.
 The segmented Library filter switches between songs, artists, and albums;
@@ -145,7 +148,12 @@ of their songs.
 
 Songs saved from Discover carry the video's thumbnail inside the audio file,
 so the cover survives reinstalling the app and also appears on the lock
-screen and media notification. When a file can't hold a cover, the app keeps
+screen and media notification. For any existing library song, open **Song
+details** and use **Generate thumbnails** to search YouTube by track title
+only, pick a thumbnail from the grid, and embed it directly into the audio
+file without re-encoding (using container rewriting or the bundled FFmpeg
+stream-copy fallback); Android asks for write approval first when this
+installation didn't save the file. When a file can't hold a cover, the app keeps
 it in its private storage instead, which uninstalling clears. Earlier versions
 kept every Discover cover only in private storage. After an update, the app
 moves those covers into their songs in the background, keeping each song's
@@ -167,9 +175,14 @@ in playlists until you bring them back.
 #### Song details and lyrics
 
 Song details and lyrics are filled in automatically; see [automatic song info](#library-automatic-song-info).
-There is no manual recording search or lyrics lookup. Matches and restored
-file details saved by earlier versions are kept, and the audio files and
-playlist membership never change.
+To inspect why a song or its lyrics weren't matched automatically, open **Song details** from any Library song's **More options** or from the expanded **Now Playing** header:
+- Pick one of the ranked Apple catalog candidates saved by the automatic lookup, or expand **Show lookup log** to see the queries tried and why a match was declined.
+- Expand **Search Apple catalog** to run an on-demand catalog search with an editable query.
+- Expand **Edit manually** to enter a custom Title, Artist, and Album when a track isn't in Apple's catalog, or choose **Use file tags** / **Retry auto-lookup** to revert or recheck.
+- Under **Lyrics**, check the current status and preview, expand **Show lyrics log** to see embedded checks and LRCLIB query/rejection details, tap any suggested candidate to preview and apply it, expand **Search LRCLIB** for a relaxed on-demand search (with optional album), or choose **Retry lyrics lookup** / **Clear manual lyrics**.
+- Under **Cover**, tap **Generate thumbnails** to search YouTube by track title only, inspect any search or embed logs if needed, and tap a thumbnail in the grid to embed it directly into the audio file while preserving saved credits and lyrics.
+
+Credit and lyrics edits stay inside the app; only choosing a cover under **Cover** rewrites the audio file (losslessly, without re-encoding). Playlist membership never changes.
 The Artists view lists separately credited performers. When Apple credits more
 singers than the lookup can confirm, as film songs often do, the song is listed
 under its lead singer and the full credit is still shown. Albums uses release credits to
@@ -210,8 +223,8 @@ title, and channel. Tap a result, then **Download**. The app sends that video's
 watch URL directly to the embedded downloader and saves its best accessible
 audio in `Music/akula.fm`, with the video's sharpest thumbnail inside the file
 as its cover. It does not inspect the description for a file link.
-**Open YouTube** is the other result action. Pasting a single YouTube video
-link works the same way.
+**Open YouTube** is the other result action. Discover only searches: it
+doesn't accept pasted links.
 
 Download prefers the highest-ranked available audio-only stream (bitrate,
 then sample rate); if none is available it extracts the audio from a combined
@@ -222,15 +235,12 @@ permission to download. Some videos or networks require sign-in, reject
 automated requests, or offer no accessible audio. The app reports the error;
 it does not use account cookies or unlock restricted content.
 
-You can also paste a direct HTTPS media link you have permission to download
-and tap **Search**. The local yt-dlp/FFmpeg
-runtime extracts audio when needed and preserves the codec when possible.
 Tracks appear in `Music/akula.fm` and in Library. Keep the activity open
 until saving finishes.
 
 The Android device tests exercise a result tap through the real YouTube
 extractor, best-audio selection and MediaStore using replayed network responses.
-They also test a real HTTPS import of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),
+They also test the embedded downloader on a real HTTPS download of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),
 MP3 fallback and playback. The separate live watch-link test uses the Blender
 Foundation's [Big Buck Bunny](https://peach.blender.org/about/) and reports a
 skip rather than a successful download if YouTube requires sign-in on the

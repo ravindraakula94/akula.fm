@@ -15,7 +15,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import javax.net.ssl.HttpsURLConnection;
 
@@ -38,24 +37,6 @@ class YouTube {
     }
 
     private record Parsed(List<Video> videos, boolean confirmedEmpty) {}
-
-    static Video fromLink(String input) {
-        Uri uri = Uri.parse(input.trim());
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) return null;
-        String host = uri.getHost().toLowerCase(Locale.ROOT);
-        List<String> path = uri.getPathSegments();
-        String id = null;
-        if ("youtu.be".equals(host) && path.size() == 1) id = path.get(0);
-        if (("www.youtube-nocookie.com".equals(host) || "youtube-nocookie.com".equals(host))
-                && path.size() == 2 && "embed".equals(path.get(0))) id = path.get(1);
-        if ("youtube.com".equals(host) || "www.youtube.com".equals(host) || "m.youtube.com".equals(host)
-                || "music.youtube.com".equals(host)) {
-            if (path.size() == 1 && "watch".equals(path.get(0))) id = uri.getQueryParameter("v");
-            if (path.size() == 2 && ("shorts".equals(path.get(0)) || "live".equals(path.get(0))
-                    || "embed".equals(path.get(0)))) id = path.get(1);
-        }
-        return id != null && id.matches(VIDEO_ID) ? new Video(id, "YouTube video", "YouTube", "") : null;
-    }
 
     List<Video> search(String query) throws IOException, JSONException {
         Exception primaryFailure = null;

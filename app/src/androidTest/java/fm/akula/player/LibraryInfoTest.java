@@ -153,6 +153,76 @@ public class LibraryInfoTest {
         } finally { context().getSharedPreferences("track_credits_v1", Context.MODE_PRIVATE).edit().remove(file).commit(); }
     }
 
+    @Test public void manualEditsAppearInGroupsBlockAutomaticLookupSurviveRestampAndCanReset() throws Exception {
+        String key = "file:test-volume:manual-" + UUID.randomUUID() + ".mp3";
+        Uri uri = Uri.parse("content://media/external_primary/audio/media/888");
+        Track raw = new Track(uri, "Raw Title", "", "", 180_000);
+        Library.Source before = new Library.Source(key, 2000, 120, "1:1:1");
+        Library.Source after = new Library.Source(key, 2400, 130, "1:1:2");
+        Library.Scan scanBefore = single(raw, key, before.bytes(), before.revision(), uri);
+        Library.Scan scanAfter = new Library.Scan(Collections.singletonList(raw),
+                Collections.singletonMap(uri.toString(), raw), "",
+                Collections.singletonMap(uri.toString(), Library.local(after, "", "", false)));
+        TrackCredits store = new TrackCredits(context());
+        try {
+            Track shown = store.apply(scanBefore).tracks().get(0);
+            try { store.saveManual(shown, "  ", "", ""); fail("Empty manual edit should be rejected"); }
+            catch (IOException expected) { assertNotNull(expected.getMessage()); }
+
+            store.saveManual(shown, "Custom Song", "Singer A, Singer B & singer a", "Custom Album");
+            Library.Scan edited = store.apply(scanBefore);
+            Track updated = edited.tracks().get(0);
+            assertEquals("Custom Song", updated.title());
+            assertEquals("Singer A, Singer B & singer a", updated.artist());
+            assertEquals("Custom Album", updated.album());
+            String manualId = store.recordingId(updated);
+            assertTrue(manualId.startsWith("manual:"));
+            TrackCredits.State st = store.state(updated);
+            assertNotNull(st);
+            assertTrue(st.hasOverride());
+            assertEquals(TrackCredits.ORIGIN_MANUAL_EDIT, st.origin());
+            assertFalse(st.manualSkip());
+            assertFalse(store.automaticAllowed(raw, scanBefore.info(raw)));
+
+            List<Library.Group> artists = Library.groups(edited, true), albums = Library.groups(edited, false);
+            assertEquals(2, artists.size());
+            assertEquals("Singer A", artists.get(0).name());
+            assertEquals("Singer B", artists.get(1).name());
+            assertEquals(1, albums.size());
+            assertEquals("Custom Album", albums.get(0).name());
+
+            // Blank title falls back to raw track title and changes synthetic ID so lyrics stamp refreshes.
+            store.saveManual(updated, "", "Solo Artist", "");
+            Track second = store.apply(scanBefore).tracks().get(0);
+            assertEquals("Raw Title", second.title());
+            assertEquals("Solo Artist", second.artist());
+            assertNotEquals(manualId, store.recordingId(second));
+
+            // Manual edit survives restamp when only file bytes change.
+            store.restamp(before, after);
+            Library.Scan afterRestamp = new TrackCredits(context()).apply(scanAfter);
+            assertEquals("Solo Artist", afterRestamp.tracks().get(0).artist());
+
+            // clear() switches to file tags and keeps automatic lookup disabled.
+            TrackCredits fresh = new TrackCredits(context());
+            Track restampedTrack = fresh.apply(scanAfter).tracks().get(0);
+            fresh.clear(restampedTrack);
+            Track skipped = fresh.apply(scanAfter).tracks().get(0);
+            assertEquals("Raw Title", skipped.title());
+            assertTrue(fresh.state(skipped).manualSkip());
+            assertFalse(fresh.automaticAllowed(raw, scanAfter.info(raw)));
+
+            // resetToAutomatic() clears manualSkip and allows automatic lookup again.
+            fresh.resetToAutomatic(skipped);
+            Track reset = fresh.apply(scanAfter).tracks().get(0);
+            assertFalse(fresh.state(reset).manualSkip());
+            assertFalse(fresh.state(reset).hasOverride());
+            assertTrue(fresh.automaticAllowed(raw, scanAfter.info(raw)));
+        } finally {
+            context().getSharedPreferences("track_credits_v1", Context.MODE_PRIVATE).edit().remove(key).commit();
+        }
+    }
+
     private static Library.Scan single(Track track, String key, long bytes, String revision, Uri alias) {
         Map<String,Track> byUri = new HashMap<>();
         byUri.put(track.uri().toString(), track);

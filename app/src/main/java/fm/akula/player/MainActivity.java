@@ -1,7 +1,6 @@
 package fm.akula.player;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.app.RecoverableSecurityException;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -22,13 +21,11 @@ import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.ComponentActivity;
@@ -45,9 +42,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 public final class MainActivity extends ComponentActivity {
-    private static final int AUDIO_REQUEST = 10, FOLDER_REQUEST = 11, DELETE_REQUEST = 12;
+    private static final int AUDIO_REQUEST = 10, FOLDER_REQUEST = 11, DELETE_REQUEST = 12, COVER_WRITE_REQUEST = 13;
     private static final String[] DESTINATIONS = {"Library", "Playlists", "Discover"};
     private static final String CREDIT_WARNING = "Couldn't read saved song details. Showing the original file details.";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -92,6 +90,10 @@ public final class MainActivity extends ComponentActivity {
     /** A confirmed delete; {@code uris} starts with the track URI, then any folder URIs that alias it. */
     private record Deletion(Uri uri, String title, ArrayList<String> uris) {}
     private Deletion pendingDelete;
+    private record CoverRequest(Track track, Track rawTrack, Track shownTrack, String recordingId,
+                                Library.Source before, Artwork.Cover cover,
+                                Consumer<CoverEmbedder.Outcome> callback) {}
+    private CoverRequest pendingCover;
     private final OnBackPressedCallback backCallback = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() {
             if (tab == 0) library.back(); else playlists.back();
@@ -106,8 +108,8 @@ public final class MainActivity extends ComponentActivity {
         hidden = new HiddenTracks(this);
         exclusions = new Exclusions(this);
         credits = new TrackCredits(this);
-        autoLibrary = new AutoLibrary(this, credits, this::creditsChanged, this::lyricsChanged, this::lookupFailed,
-                RecordingMatcher::identify, track -> AutoLyrics.lookup(getApplicationContext(), lyricQuery(track)));
+        autoLibrary = AutoLibrary.withLyricsDiagnostics(this, credits, this::creditsChanged, this::lyricsChanged,
+                this::lookupFailed, track -> AutoLyrics.diagnose(getApplicationContext(), lyricQuery(track)));
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         boolean compact = ui.shortLandscape();
         LinearLayout root = ui.col();
@@ -133,6 +135,7 @@ public final class MainActivity extends ComponentActivity {
             ui.pad(pages[i], compact ? 12 : 16, compact ? 2 : 4);
         }
         player = new PlayerBar(this, ui);
+        player.onDetails(this::songDetails);
         playlists = new PlaylistsPage(this, ui, pages[1]);
         library = new LibraryPage(this, ui, pages[0]);
         discover = new DiscoverPage(this, ui);
@@ -236,6 +239,7 @@ public final class MainActivity extends ComponentActivity {
         super.onStop();
     }
     @Override protected void onDestroy() {
+        pendingCover = null;
         autoLibrary.close();
         discover.close();
         player.artwork.close();
@@ -281,10 +285,10 @@ public final class MainActivity extends ComponentActivity {
     }
     void requestAudio() {
         if (prefs.getBoolean("askedAudio", false) && !shouldShowRequestPermissionRationale(permission()) && !canReadAudio()) {
-            new AlertDialog.Builder(this).setTitle("Audio access")
-                    .setMessage("Allow music and audio in app permissions, or use Folders to grant access to one folder.")
-                    .setPositiveButton("App settings", (d,w) -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", getPackageName(), null)))).setNegativeButton("Cancel", null).show();
+            ui.confirm("LIBRARY", "Audio access",
+                    "Allow music and audio in app permissions, or use Folders to grant access to one folder.", "App settings",
+                    () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", getPackageName(), null))));
             return;
         }
         prefs.edit().putBoolean("askedAudio", true).apply();
@@ -303,31 +307,47 @@ public final class MainActivity extends ComponentActivity {
     }
     void folders() {
         Uri selected = tree();
-        String name = selected == null ? "None" : DocumentsContract.getTreeDocumentId(selected);
         int removed = hiddenCount();
-        LinearLayout body = ui.col();
-        ui.pad(body, 24, 12);
-        TextView note = ui.text("Music and Downloads are read automatically when Android indexes audio. "
-                + "For other audio, select the subfolder where your downloads are saved (for example Download/Seal)."
-                + "\n\nExtra folder: " + name + "\n\nOnly import media you have permission to download.", 14, Ui.SOFT);
-        body.addView(note);
-        ui.gap(body, 14);
-        String removedLabel = removed > 0 ? "Removed recordings (" + removed + ")" : "Removed recordings";
-        AlertDialog[] holder = new AlertDialog[1];
-        Button removedButton = ui.pill(removedLabel, false, () -> {
-            if (holder[0] != null) holder[0].dismiss();
-            removedRecordings();
-        });
-        body.addView(removedButton, Ui.WRAP, Ui.WRAP);
-        new ExclusionSettings(this, ui, exclusions).addTo(body, () -> { if (holder[0] != null) holder[0].dismiss(); });
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(body);
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Music folders")
-                .setView(scroll)
-                .setPositiveButton("Choose folder", (d, w) -> chooseFolder())
-                .setNegativeButton("Close", null);
-        if (selected != null) dialog.setNeutralButton("Remove folder", (d, w) -> setFolder(null));
-        holder[0] = dialog.show();
+        Ui.Card card = ui.card("LIBRARY", "Music folders");
+        LinearLayout body = card.body;
+        body.addView(ui.text("Music and Downloads are read automatically when Android indexes audio.", 14, Ui.SOFT));
+        ui.gap(body, 16);
+        LinearLayout folder = ui.block(16);
+        LinearLayout current = ui.row();
+        current.setScreenReaderFocusable(true);
+        ImageView badge = ui.marker(Glyph.Mark.FOLDER, 22, Ui.MINT);
+        badge.setBackground(ui.shape(Ui.BG, 12));
+        current.addView(badge, ui.dp(44), ui.dp(44));
+        LinearLayout names = ui.col();
+        names.setPaddingRelative(ui.dp(12), 0, 0, 0);
+        names.addView(ui.text("Extra folder", 13, Ui.SOFT));
+        TextView name = ui.text(selected == null ? "None" : Exclusions.label(DocumentsContract.getTreeDocumentId(selected)), 17, Ui.INK);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        names.addView(name);
+        ui.grow(current, names);
+        folder.addView(current);
+        ui.gap(folder, 12);
+        folder.addView(ui.text("If some songs don't show up, choose the subfolder they're saved in.",
+                13, Ui.SOFT));
+        ui.gap(folder, 14);
+        Button choose = ui.pill("Choose folder", true, card.closing(this::chooseFolder));
+        if (selected == null) folder.addView(ui.pills(choose));
+        else {
+            Button remove = ui.pill("Remove folder", false, card.closing(() -> setFolder(null)));
+            remove.setBackground(ui.press(Ui.BG, 14));
+            folder.addView(ui.pills(choose, remove));
+        }
+        body.addView(folder);
+        ui.gap(body, 8);
+        LinearLayout hiding = ui.block(0);
+        new ExclusionSettings(this, ui, exclusions).addTo(hiding, card.dialog::dismiss);
+        ui.link(hiding, removed > 0 ? "Removed recordings (" + removed + ")" : "Removed recordings",
+                "Add back songs you removed", card.closing(this::removedRecordings));
+        body.addView(hiding);
+        ui.gap(body, 12);
+        body.addView(ui.text("Only import media you have permission to download.", 13, Ui.SOFT));
+        card.action("Close", false, null);
+        card.show();
     }
     int hiddenCount() { return hidden == null ? 0 : hidden.count(); }
     int excludedCount() { return exclusions == null ? 0 : exclusions.excluded(); }
@@ -336,6 +356,94 @@ public final class MainActivity extends ComponentActivity {
         if (lastRawScan != null) applyLastScan(); else refresh();
         message(note);
     }
+    void songDetails(Track track) {
+        new TrackDetailsDialog(this, ui, credits, autoLibrary).show(track);
+    }
+    void embedTrackCover(Track track, Artwork.Cover cover, Consumer<CoverEmbedder.Outcome> callback) {
+        if (track == null || cover == null) {
+            CoverEmbedder.Outcome failed = new CoverEmbedder.Outcome(
+                    CoverEmbedder.Status.FAILED, "Could not embed cover: missing track or image.",
+                    null, null, null, Collections.singletonList("Missing track or cover data."));
+            if (callback != null) callback.accept(failed);
+            message(failed.message());
+            return;
+        }
+        String uriKey = track.uri().toString();
+        Library.Scan rawScan = lastRawScan;
+        Track rawTrack = rawScan == null ? null : rawScan.byUri().get(uriKey);
+        Library.Source before = rawTrack == null ? null : rawScan.info(rawTrack).source();
+        TrackCredits.State state = credits.state(track);
+        if (rawTrack == null && state != null) {
+            rawTrack = state.raw();
+            before = state.rawInfo().source();
+        }
+        if (rawTrack == null || before == null) {
+            CoverEmbedder.Outcome failed = new CoverEmbedder.Outcome(
+                    CoverEmbedder.Status.FAILED, "Track metadata is unavailable. Try again in a moment.",
+                    null, null, null, Collections.singletonList("Track not found in latest library scan."));
+            if (callback != null) callback.accept(failed);
+            message(failed.message());
+            return;
+        }
+        Track shownTrack = state != null ? state.shown() : track;
+        String recordingId = state != null ? state.shownInfo().recordingId() : credits.recordingId(track);
+        CoverRequest request = new CoverRequest(track, rawTrack, shownTrack, recordingId, before, cover, callback);
+        disk.execute(() -> runCoverEmbed(request, true));
+    }
+    private void runCoverEmbed(CoverRequest request, boolean allowConsentPrompt) {
+        CoverEmbedder.Outcome outcome = CoverEmbedder.embed(
+                this, request.track(), request.before(), request.cover(), allowConsentPrompt);
+        if (outcome.status() == CoverEmbedder.Status.EMBEDDED) {
+            if (outcome.before() != null && outcome.after() != null && !outcome.before().equals(outcome.after())) {
+                try {
+                    credits.restamp(outcome.before(), outcome.after());
+                } catch (IOException | RuntimeException e) {
+                    android.util.Log.w("AkulaCoverEdit", "Could not restamp track credits after cover embed", e);
+                }
+                try {
+                    AutoLibrary.restamp(getApplicationContext(), request.rawTrack(), outcome.before(), outcome.after(),
+                            request.recordingId(), request.shownTrack());
+                } catch (IOException | RuntimeException e) {
+                    android.util.Log.w("AkulaCoverEdit", "Could not restamp lookup state after cover embed", e);
+                }
+            }
+            main.post(() -> {
+                if (isDestroyed()) return;
+                player.artwork.saved(request.track().uri());
+                refresh();
+                message("Cover embedded in audio file");
+                if (request.callback() != null) request.callback().accept(outcome);
+            });
+            return;
+        }
+        if (outcome.status() == CoverEmbedder.Status.NEEDS_CONSENT && outcome.consent() != null) {
+            main.post(() -> {
+                if (isDestroyed()) return;
+                if (request.callback() != null) request.callback().accept(outcome);
+                pendingCover = request;
+                try {
+                    startIntentSenderForResult(outcome.consent(), COVER_WRITE_REQUEST, null, 0, 0, 0);
+                } catch (IntentSender.SendIntentException e) {
+                    pendingCover = null;
+                    CoverEmbedder.Outcome failed = new CoverEmbedder.Outcome(
+                            CoverEmbedder.Status.FAILED, "Could not request permission to update this audio file.",
+                            null, request.before(), request.before(),
+                            Collections.singletonList("Could not launch Android write consent dialog."));
+                    if (request.callback() != null) request.callback().accept(failed);
+                    message(failed.message());
+                }
+            });
+            return;
+        }
+        main.post(() -> {
+            if (isDestroyed()) return;
+            if (request.callback() != null) request.callback().accept(outcome);
+            message(outcome.message().isEmpty() ? "Could not embed cover." : outcome.message());
+        });
+    }
+    void refreshCredits() {
+        if (lastRawScan != null) applyLastScan(); else refresh();
+    }
     void hideTrack(Track track) {
         Library.Info info = lastRawScan != null ? lastRawScan.info(track) : null;
         hidden.hide(track, info);
@@ -343,13 +451,10 @@ public final class MainActivity extends ComponentActivity {
         message("Removed from library. Restore it in Folders.");
     }
     void deleteTrack(Track track) {
-        new AlertDialog.Builder(this).setTitle("Delete from device?")
-                .setMessage(track.title() + " will be permanently deleted from this device.")
-                .setPositiveButton("Delete", (d, w) -> {
-                    Deletion request = new Deletion(track.uri(), track.title(), aliases(track.uri()));
-                    disk.execute(() -> deleteFile(request, true));
-                })
-                .setNegativeButton("Cancel", null).show();
+        ui.confirm("SONG", "Delete from device?", track.title() + " will be permanently deleted from this device.", "Delete", () -> {
+            Deletion request = new Deletion(track.uri(), track.title(), aliases(track.uri()));
+            disk.execute(() -> deleteFile(request, true));
+        });
     }
     private ArrayList<String> aliases(Uri uri) {
         ArrayList<String> uris = new ArrayList<>(List.of(uri.toString()));
@@ -415,39 +520,21 @@ public final class MainActivity extends ComponentActivity {
     private void removedRecordings() {
         List<HiddenTracks.Entry> removed = hidden.entries(lastRawScan);
         if (removed.isEmpty()) {
-            new AlertDialog.Builder(this).setTitle("Removed recordings")
-                    .setMessage("No removed recordings. Open More options on any song in Library to remove recordings from your songs list. Audio files stay on your device.")
-                    .setNegativeButton("Close", null).show();
+            ui.notice("LIBRARY", "Removed recordings",
+                    "No removed recordings. Open More options on any song in Library to remove recordings from your songs list. Audio files stay on your device.");
             return;
         }
-        ArrayAdapter<HiddenTracks.Entry> adapter = new ArrayAdapter<>(this, 0, removed) {
-            @Override public View getView(int position, View convert, ViewGroup parent) {
-                HiddenTracks.Entry entry = getItem(position);
-                LinearLayout row = ui.row();
-                row.setMinimumHeight(ui.dp(56));
-                ui.pad(row, 24, 10);
-                LinearLayout text = ui.col();
-                TextView title = ui.text(entry.title(), 15, Ui.INK);
-                title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-                ui.singleLine(title);
-                text.addView(title);
-                if (!entry.detail().isEmpty()) {
-                    TextView detail = ui.text(entry.detail(), 13, Ui.SOFT);
-                    ui.singleLine(detail);
-                    text.addView(detail);
-                }
-                ui.grow(row, text);
-                TextView action = ui.text("Add back", 13, Ui.MINT);
-                action.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-                action.setPadding(ui.dp(12), 0, 0, 0);
-                row.addView(action);
-                return row;
-            }
-        };
-        new AlertDialog.Builder(this).setTitle("Removed recordings")
-                .setAdapter(adapter, (d, which) -> restoreTrack(removed.get(which)))
-                .setPositiveButton("Add all back", (d, w) -> restoreAllTracks())
-                .setNegativeButton("Close", null).show();
+        Ui.Card card = ui.card("LIBRARY", "Removed recordings");
+        for (HiddenTracks.Entry entry : removed) {
+            LinearLayout row = card.option(entry.title(), entry.detail(), () -> restoreTrack(entry));
+            TextView action = ui.text("Add back", 13, Ui.MINT);
+            action.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            action.setPadding(ui.dp(12), 0, 0, 0);
+            row.addView(action);
+        }
+        card.action("Close", false, null);
+        card.action("Add all back", true, this::restoreAllTracks);
+        card.show();
     }
     private void restoreTrack(HiddenTracks.Entry entry) {
         if (!hidden.restore(entry.key())) return;
@@ -470,6 +557,23 @@ public final class MainActivity extends ComponentActivity {
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == COVER_WRITE_REQUEST) {
+            CoverRequest request = pendingCover;
+            pendingCover = null;
+            if (request == null) return;
+            if (result == RESULT_OK) {
+                disk.execute(() -> runCoverEmbed(request, false));
+            } else {
+                CoverEmbedder.Outcome denied = new CoverEmbedder.Outcome(
+                        CoverEmbedder.Status.FAILED,
+                        "Permission to update this audio file was not granted.",
+                        null, request.before(), request.before(),
+                        Collections.singletonList("Android write permission request was cancelled or denied."));
+                if (request.callback() != null) request.callback().accept(denied);
+                message(denied.message());
+            }
+            return;
+        }
         if (code == DELETE_REQUEST) {
             Deletion request = pendingDelete;
             pendingDelete = null;

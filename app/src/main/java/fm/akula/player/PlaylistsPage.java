@@ -1,11 +1,11 @@
 package fm.akula.player;
 
-import android.app.AlertDialog;
 import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteException;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -99,6 +99,7 @@ final class PlaylistsPage {
         boolean all = id == -1;
         title.setText(all ? "Playlists" : name);
         back.setVisibility(all ? View.GONE : View.VISIBLE);
+        emptyScroll.setPadding(0, all ? 0 : ui.dp(8), 0, 0);
         create.setVisibility(all ? View.VISIBLE : View.GONE);
         app.syncBack();
         if (all) {
@@ -149,33 +150,50 @@ final class PlaylistsPage {
         ui.rows(list, rows);
     }
     void back() { id = -1; name = ""; refresh(); }
-    void trackOptions(Track track, Runnable onRemove, Runnable onDelete) {
+    void trackOptions(Track track, Runnable onDetails, Runnable onRemove, Runnable onDelete) {
         read(db::all, entries -> {
-            int extra = 1 + (onRemove == null ? 0 : 1) + (onDelete == null ? 0 : 1);
-            String[] choices = new String[entries.size() + extra];
-            for (int i = 0; i < entries.size(); i++) choices[i] = "Add to " + entries.get(i).name();
-            int createIndex = entries.size();
-            int removeIndex = onRemove == null ? -1 : createIndex + 1, deleteIndex = onDelete == null ? -1 : choices.length - 1;
-            choices[createIndex] = "+ New playlist";
-            if (onRemove != null) choices[removeIndex] = "Remove from library";
-            if (onDelete != null) choices[deleteIndex] = "Delete from device";
-            new AlertDialog.Builder(app).setTitle(track.title()).setItems(choices, (d, which) -> {
-                if (which == createIndex) { newList(track); return; }
-                if (which == removeIndex) { onRemove.run(); return; }
-                if (which == deleteIndex) { onDelete.run(); return; }
-                Playlists.Entry dest = entries.get(which);
-                change(() -> db.add(dest.id(), track.uri().toString()), "Track is already in this playlist.", "Added to " + dest.name());
-            }).setNegativeButton("Cancel", null).show();
+            List<String> labels = new ArrayList<>();
+            List<Runnable> actions = new ArrayList<>();
+            for (Playlists.Entry dest : entries) {
+                labels.add("Add to " + dest.name());
+                actions.add(() -> change(() -> db.add(dest.id(), track.uri().toString()),
+                        "Track is already in this playlist.", "Added to " + dest.name()));
+            }
+            labels.add("+ New playlist");
+            actions.add(() -> newList(track));
+            if (onDetails != null) {
+                labels.add("Song details");
+                actions.add(onDetails);
+            }
+            if (onRemove != null) {
+                labels.add("Remove from library");
+                actions.add(onRemove);
+            }
+            if (onDelete != null) {
+                labels.add("Delete from device");
+                actions.add(onDelete);
+            }
+            Ui.Card card = ui.menu("SONG", track.title(), Library.credit(track.artist()));
+            for (int i = 0; i < labels.size(); i++) {
+                String label = labels.get(i);
+                card.option(label, switch (label) {
+                    case "Remove from library" -> "The file stays on your device";
+                    case "Delete from device" -> "Permanently delete the audio file";
+                    default -> null;
+                }, actions.get(i));
+            }
+            card.action("Cancel", false, null);
+            card.show();
         }, "Couldn't load playlists.");
     }
     void removeEverywhere(List<String> uris) { change(() -> db.removeEverywhere(uris), "Couldn't update playlists.", ""); }
     private void newList(Track first) {
+        Ui.Card card = ui.card("PLAYLISTS", "New playlist");
         EditText input = ui.field("Playlist name");
-        LinearLayout form = ui.col(); ui.pad(form, 20, 8); form.addView(input);
-        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("New playlist").setView(form)
-                .setPositiveButton("Create", null).setNegativeButton("Cancel", null).create();
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        card.body.addView(input);
+        card.action("Cancel", false, null);
+        Button save = card.stay("Create", true, () -> {
             String label = input.getText().toString().trim();
             if (label.isEmpty()) { input.setError("Enter a name."); return; }
             read(() -> {
@@ -183,30 +201,32 @@ final class PlaylistsPage {
                 if (first != null) db.add(created, first.uri().toString());
                 return created;
             }, created -> {
-                dialog.dismiss();
+                card.dialog.dismiss();
                 app.message(first == null ? "Playlist created" : "Added to " + label);
                 refresh();
             }, "A playlist with that name already exists.");
         });
+        input.setOnEditorActionListener((v, action, event) -> action == EditorInfo.IME_ACTION_DONE && save.performClick());
+        card.show();
     }
     private void options(long current, String uri, int index, int size) {
         List<String> choices = new ArrayList<>();
         if (index > 0) choices.add("Move up");
         if (index + 1 < size) choices.add("Move down");
         choices.add("Remove from playlist");
-        new AlertDialog.Builder(app).setTitle("Playlist track").setItems(choices.toArray(new String[0]), (d, i) -> {
-            String chosen = choices.get(i);
-            change(() -> {
+        Ui.Card card = ui.card("PLAYLIST", "Playlist track");
+        for (String chosen : choices) {
+            card.option(chosen, null, () -> change(() -> {
                 if (chosen.equals("Remove from playlist")) db.remove(current, uri);
                 else db.move(current, uri, chosen.equals("Move up") ? -1 : 1);
-            }, "Couldn't update this playlist.", "");
-        }).show();
+            }, "Couldn't update this playlist.", ""));
+        }
+        card.show();
     }
     private void delete(Playlists.Entry entry) {
-        new AlertDialog.Builder(app).setTitle("Delete " + entry.name() + "?")
-                .setMessage("Only the playlist will be removed. The audio files stay on your device.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Delete", (d,w) ->
-                        change(() -> db.delete(entry.id()), "Couldn't delete playlist.", "Playlist deleted")).show();
+        ui.confirm("PLAYLIST", "Delete " + entry.name() + "?",
+                "Only the playlist will be removed. The audio files stay on your device.", "Delete",
+                () -> change(() -> db.delete(entry.id()), "Couldn't delete playlist.", "Playlist deleted"));
     }
     void close() { io.execute(db::close); io.shutdown(); }
 }

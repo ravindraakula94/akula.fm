@@ -128,7 +128,7 @@ public class DeleteTrackTest {
         find(By.desc("More options for " + title)).click();
         find(By.text("Delete from device")).click();
         find(By.text("Delete from device?"));
-        find(By.res("android", "button1")).click();
+        find(By.text("Delete")).click();
     }
     /** Finds Allow or Deny on Android's prompt. Wording varies by version, so fall back to similar text or the dialog's button ids. */
     private UiObject2 consentButton(boolean approve) {

@@ -6,18 +6,35 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** Recording choices stay in this app; the media and playlist URIs never change. */
 final class TrackCredits {
+    static final String ORIGIN_NONE = "", ORIGIN_AUTOMATIC = "automatic", ORIGIN_MANUAL = "manual",
+            ORIGIN_MANUAL_EDIT = "manual_edit";
+    private static final Pattern MANUAL_ARTIST_SPLIT = Pattern.compile(
+            "\\s*[,;&]\\s*|\\s+(?:feat(?:uring)?\\.?|ft\\.?)\\s+", Pattern.CASE_INSENSITIVE);
+
+    record State(Track raw, Library.Info rawInfo, Track shown, Library.Info shownInfo,
+                 String origin, boolean manualSkip, long recordingDuration) {
+        boolean hasOverride() { return !shownInfo.recordingId().isEmpty(); }
+    }
+
     private final SharedPreferences prefs;
     private volatile Map<String,Item> current = Collections.emptyMap();
     private boolean scanned;
-    private record Item(Track raw, Library.Info original, Track shown, Library.Info info, long recordingDuration) {}
+    private record Item(Track raw, Library.Info original, Track shown, Library.Info info, long recordingDuration,
+                        String origin, boolean manualSkip) {}
 
     TrackCredits(Context context) {
         prefs = context.getApplicationContext().getSharedPreferences("track_credits_v1", Context.MODE_PRIVATE);
@@ -32,12 +49,16 @@ final class TrackCredits {
         for (Track t : raw.tracks()) {
             String uri = t.uri().toString();
             Library.Info info = raw.info(t);
-            Item item = new Item(t, info, t, info, 0);
+            Item item = new Item(t, info, t, info, 0, ORIGIN_NONE, false);
             try {
                 String json = prefs.getString(info.source().key(), null);
                 if (json != null) {
                     JSONObject saved = new JSONObject(json);
-                    if (matches(saved, t, info) && !saved.optBoolean("manualSkip")) item = corrected(t, info, saved);
+                    if (matches(saved, t, info)) {
+                        item = saved.optBoolean("manualSkip")
+                                ? new Item(t, info, t, info, 0, ORIGIN_NONE, true)
+                                : corrected(t, info, saved);
+                    }
                 }
             } catch (ClassCastException | JSONException invalid) {
                 damaged = true;
@@ -71,9 +92,50 @@ final class TrackCredits {
         Item item = current.get(track.uri().toString());
         return item != null && item.shown == track ? item.recordingDuration : 0;
     }
+    State state(Track track) {
+        if (track == null) return null;
+        Item item = current.get(track.uri().toString());
+        if (item == null || (item.shown != track && item.raw != track)) return null;
+        return new State(item.raw, item.original, item.shown, item.info, item.origin, item.manualSkip, item.recordingDuration);
+    }
 
     synchronized void save(Track track, RecordingMatcher.Match match) throws IOException {
-        write(selection(track), match, "manual");
+        write(selection(track), match, ORIGIN_MANUAL);
+    }
+
+    synchronized void saveManual(Track track, String title, String artist, String album) throws IOException {
+        Item item = selection(track);
+        String enteredTitle = Library.clean(title);
+        String cleanArtist = Library.credit(artist);
+        String cleanAlbum = Library.albumName(album);
+        if (enteredTitle.isEmpty() && cleanArtist.isEmpty() && cleanAlbum.isEmpty())
+            throw new IOException("Enter a title, artist, or album.");
+        String finalTitle = enteredTitle.isEmpty() ? Library.clean(item.raw.title()) : enteredTitle;
+        if (finalTitle.isEmpty()) throw new IOException("Enter a title.");
+        List<String> artists = splitArtists(cleanArtist);
+        String id = "manual:" + shortHash(finalTitle + "\n" + cleanArtist + "\n" + cleanAlbum);
+        RecordingMatcher.Match match = new RecordingMatcher.Match(id, finalTitle, cleanArtist, artists, cleanAlbum, "", "", 0);
+        write(item, match, ORIGIN_MANUAL_EDIT);
+    }
+
+    static List<String> splitArtists(String artist) {
+        String clean = Library.credit(artist);
+        if (clean.isEmpty()) return Collections.emptyList();
+        Map<String,String> distinct = new LinkedHashMap<>();
+        for (String part : MANUAL_ARTIST_SPLIT.split(clean)) {
+            String name = Library.credit(part);
+            if (!name.isEmpty()) distinct.putIfAbsent(Library.key(name), name);
+        }
+        return Collections.unmodifiableList(new ArrayList<>(distinct.values()));
+    }
+
+    private static String shortHash(String value) {
+        try {
+            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder out = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) out.append(String.format(Locale.ROOT, "%02x", bytes[i]));
+            return out.toString();
+        } catch (NoSuchAlgorithmException e) { throw new AssertionError(e); }
     }
 
     synchronized boolean automaticAllowed(Track raw, Library.Info observed) throws IOException {
@@ -90,7 +152,7 @@ final class TrackCredits {
 
     synchronized boolean saveAutomatic(Track raw, Library.Info observed, RecordingMatcher.Match match) throws IOException {
         if (!automaticAllowed(raw, observed)) return false;
-        write(current.get(raw.uri().toString()), match, "automatic");
+        write(current.get(raw.uri().toString()), match, ORIGIN_AUTOMATIC);
         return true;
     }
 
@@ -122,6 +184,12 @@ final class TrackCredits {
             if (!prefs.edit().putString(item.original.source().key(), stamp(item).put("manualSkip", true).toString()).commit())
                 throw new IOException("Couldn't clear this song correction.");
         } catch (JSONException e) { throw new IOException("Couldn't preserve your choice to use file details.", e); }
+    }
+
+    synchronized void resetToAutomatic(Track track) throws IOException {
+        Item item = selection(track);
+        if (!prefs.edit().remove(item.original.source().key()).commit())
+            throw new IOException("Couldn't reset this song for automatic lookup.");
     }
 
     /** Keeps a saved choice when only the file's bytes changed (an embedded cover), if it was made for {@code before}. */
@@ -188,6 +256,8 @@ final class TrackCredits {
         Track shown = new Track(t.uri(), Library.text(saved.optString("title"), t.title()),
                 artist.isEmpty() ? "Unknown artist" : artist, album.isEmpty() ? "Unknown album" : album,
                 t.duration() > 0 ? t.duration() : Math.max(0, saved.optLong("duration")));
-        return new Item(t, original, shown, info, Math.max(0, saved.optLong("duration")));
+        String origin = Library.clean(saved.optString("origin", ORIGIN_MANUAL));
+        if (origin.isEmpty()) origin = ORIGIN_MANUAL;
+        return new Item(t, original, shown, info, Math.max(0, saved.optLong("duration")), origin, false);
     }
 }

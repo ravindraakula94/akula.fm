@@ -1,16 +1,14 @@
 package fm.akula.player;
 
-import android.app.AlertDialog;
 import android.graphics.Typeface;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ListView;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,52 +26,54 @@ final class ExclusionSettings {
         this.store = store;
     }
 
-    void addTo(LinearLayout body, Runnable closeFolders) {
+    void addTo(LinearLayout block, Runnable closeFolders) {
         int folders = store.folders().size(), patterns = store.patterns().size();
-        ui.gap(body, 8);
-        body.addView(ui.pill(counted("Excluded folders", folders), false, () -> { closeFolders.run(); folders(); }),
-                Ui.WRAP, Ui.WRAP);
-        ui.gap(body, 8);
-        body.addView(ui.pill(counted("Exclusion patterns", patterns), false, () -> { closeFolders.run(); patterns(); }),
-                Ui.WRAP, Ui.WRAP);
+        ui.link(block, counted("Excluded folders", folders), "Hide songs in folders you pick",
+                () -> { closeFolders.run(); folders(); });
+        ui.link(block, counted("Exclusion patterns", patterns), "Hide songs by name, like *ringtone*",
+                () -> { closeFolders.run(); patterns(); });
     }
 
     private void folders() {
         List<Exclusions.Folder> choices = store.choices(app.rawScan());
         if (choices.isEmpty()) {
-            new AlertDialog.Builder(app).setTitle("Excluded folders")
-                    .setMessage("No folders with songs yet. Allow device audio or choose a folder first.")
-                    .setNegativeButton("Close", null).show();
+            ui.notice("LIBRARY", "Excluded folders", "No folders with songs yet. Allow device audio or choose a folder first.");
             return;
         }
-        String[] labels = new String[choices.size()];
         boolean[] checked = new boolean[choices.size()];
         List<String> paths = new ArrayList<>(choices.size());
-        for (int i = 0; i < labels.length; i++) {
+        Ui.Card card = ui.card("LIBRARY", "Excluded folders");
+        ui.gap(card.body, 8);
+        LinearLayout list = ui.block(0);
+        CheckBox[] boxes = new CheckBox[choices.size()];
+        for (int i = 0; i < boxes.length; i++) {
             Exclusions.Folder folder = choices.get(i);
-            labels[i] = folder.label() + "  \u00b7  " + songs(folder.songs());
             checked[i] = folder.excluded();
             paths.add(folder.path());
+            boxes[i] = ui.check(list, folder.label() + "  \u00b7  " + songs(folder.songs()), checked[i]);
+            int which = i;
+            boxes[i].setOnClickListener(v -> {
+                boolean on = boxes[which].isChecked();
+                checked[which] = on;
+                int above = Exclusions.check(paths, checked, which, on);
+                for (int j = 0; j < boxes.length; j++) boxes[j].setChecked(checked[j]);
+                if (above >= 0) app.message("Uncheck " + choices.get(above).label() + " to include this folder.");
+            });
         }
-        new AlertDialog.Builder(app).setTitle("Excluded folders")
-                .setMultiChoiceItems(labels, checked, (d, which, on) -> {
-                    int above = Exclusions.check(paths, checked, which, on);
-                    ListView list = ((AlertDialog) d).getListView();
-                    for (int i = 0; i < checked.length; i++) list.setItemChecked(i, checked[i]);
-                    if (above >= 0) app.message("Uncheck " + choices.get(above).label() + " to include this folder.");
-                })
-                .setPositiveButton("Save", (d, w) -> {
-                    List<String> chosen = new ArrayList<>();
-                    for (int i = 0; i < checked.length; i++) if (checked[i]) chosen.add(paths.get(i));
-                    if (store.setFolders(chosen)) app.exclusionsChanged("Excluded folders saved");
-                })
-                .setNegativeButton("Cancel", null).show();
+        card.body.addView(list, Ui.MATCH, Ui.WRAP);
+        card.action("Cancel", false, null);
+        card.action("Save", true, () -> {
+            List<String> chosen = new ArrayList<>();
+            for (int i = 0; i < checked.length; i++) if (checked[i]) chosen.add(paths.get(i));
+            if (store.setFolders(chosen)) app.exclusionsChanged("Excluded folders saved");
+        });
+        card.show();
     }
 
     private void patterns() {
         Library.Scan raw = app.rawScan();
-        LinearLayout body = ui.col();
-        ui.pad(body, 24, 12);
+        Ui.Card card = ui.card("LIBRARY", "Exclusion patterns");
+        LinearLayout body = card.body;
         body.addView(ui.text("Use * for any text and ? for one character, like *ringtone* or *.amr", 14, Ui.SOFT));
         ui.gap(body, 12);
         EditText input = ui.field("New pattern");
@@ -84,17 +84,22 @@ final class ExclusionSettings {
         preview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         preview.setVisibility(View.GONE);
         body.addView(preview);
-        ui.gap(body, 8);
-        LinearLayout list = ui.col();
-        body.addView(list);
-        ScrollView scroll = new ScrollView(app);
-        scroll.addView(body);
+        ui.gap(body, 14);
+        LinearLayout list = ui.block(0);
+        body.addView(list, Ui.MATCH, Ui.WRAP);
         Runnable[] show = new Runnable[1];
         show[0] = () -> {
             list.removeAllViews();
             List<String> saved = store.patterns();
-            if (saved.isEmpty()) list.addView(ui.text("No patterns yet.", 14, Ui.SOFT));
-            for (String pattern : saved) list.addView(row(pattern, raw, show[0]));
+            if (saved.isEmpty()) {
+                TextView none = ui.text("No patterns yet.", 14, Ui.SOFT);
+                ui.pad(none, 16, 16);
+                list.addView(none);
+            }
+            for (String pattern : saved) {
+                ui.rule(list);
+                list.addView(row(pattern, raw, show[0]));
+            }
         };
         show[0].run();
         Runnable recount = () -> {
@@ -107,10 +112,8 @@ final class ExclusionSettings {
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
             public void afterTextChanged(Editable s) { preview.removeCallbacks(recount); preview.postDelayed(recount, 150); }
         });
-        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Exclusion patterns").setView(scroll)
-                .setPositiveButton("Add", null).setNegativeButton("Close", null).show();
-        Button add = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        add.setOnClickListener(v -> {
+        card.action("Close", false, null);
+        Button add = card.stay("Add", true, () -> {
             String pattern = input.getText().toString().trim();
             if (pattern.isEmpty()) { input.setError("Enter a pattern."); return; }
             if (!store.addPattern(pattern)) { input.setError("Already added."); return; }
@@ -119,11 +122,13 @@ final class ExclusionSettings {
             app.exclusionsChanged("Added pattern " + pattern);
         });
         input.setOnEditorActionListener((v, action, event) -> action == EditorInfo.IME_ACTION_DONE && add.performClick());
+        card.show();
     }
 
     private View row(String pattern, Library.Scan raw, Runnable changed) {
         LinearLayout row = ui.row();
         row.setMinimumHeight(ui.dp(56));
+        row.setPaddingRelative(ui.dp(16), ui.dp(8), ui.dp(8), ui.dp(8));
         LinearLayout text = ui.col();
         TextView name = ui.text(pattern, 15, Ui.INK);
         name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -136,6 +141,7 @@ final class ExclusionSettings {
             changed.run();
             app.exclusionsChanged("Removed pattern " + pattern);
         });
+        remove.setBackground(ui.press(Ui.BG, 14));
         remove.setContentDescription("Remove " + pattern);
         row.addView(remove, Ui.WRAP, Ui.WRAP);
         return row;

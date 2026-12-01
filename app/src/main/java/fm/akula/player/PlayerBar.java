@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 
 final class PlayerBar implements Player.Listener {
     final LinearLayout view;
@@ -62,8 +63,9 @@ final class PlayerBar implements Player.Listener {
     private ImageView largeArt;
     private CoverPanel cover;
     private int coverWidth;
-    private ImageButton toggle, shuffle, repeat, previous, next;
+    private ImageButton toggle, shuffle, repeat, previous, next, details;
     private SeekBar seek;
+    private Consumer<Track> onDetails;
     private boolean dragging;
     private String connectionStatus = "Connecting player...";
 
@@ -111,6 +113,16 @@ final class PlayerBar implements Player.Listener {
         artwork = new Artwork(ctx, this::showArt);
     }
     void beforeNavigation(View firstTab) { Ui.readAfter(firstTab, miniPlay); }
+    void onDetails(Consumer<Track> handler) {
+        onDetails = handler;
+        if (dialog != null) update();
+    }
+    private void openDetails() {
+        Consumer<Track> handler = onDetails;
+        MediaItem current = controller == null ? null : controller.getCurrentMediaItem();
+        Track resolved = current == null ? null : ctx.trackFor(current.mediaId);
+        if (handler != null && resolved != null) handler.accept(resolved);
+    }
     private void showArt(Bitmap image) {
         if (image == null) miniArt.setImageDrawable(new CoverTile()); else miniArt.setImageBitmap(image);
         if (largeArt == null) return;
@@ -230,6 +242,9 @@ final class PlayerBar implements Player.Listener {
         if (dialog == null) return;
         refreshLyrics();
         if (!has) { dialog.dismiss(); return; }
+        boolean canInspect = resolved != null && onDetails != null;
+        details.setVisibility(canInspect ? View.VISIBLE : View.GONE);
+        details.setEnabled(canInspect);
         Ui.updateText(title, song);
         String album = resolved != null ? resolved.album() : label(m.albumTitle, queued.albumTitle, "");
         if (!album.isEmpty() && !"Unknown album".equals(album) && !"Folder audio".equals(album)) {
@@ -294,6 +309,11 @@ final class PlayerBar implements Player.Listener {
         TextView heading = ui.eyebrow("NOW PLAYING");
         heading.setAccessibilityHeading(true);
         ui.grow(header, heading);
+        details = ui.icon(Glyph.Mark.MORE, "Song details", 20, Ui.SOFT, Color.TRANSPARENT, this::openDetails);
+        details.setVisibility(View.GONE);
+        details.setEnabled(false);
+        Ui.readAfter(details, heading);
+        header.addView(details, ui.dp(48), ui.dp(48));
         ImageButton close = ui.icon(Glyph.Mark.DOWN, "Close now playing", 23, Ui.INK, Color.TRANSPARENT, dialog::dismiss);
         header.addView(close, ui.dp(48), ui.dp(48)); sheet.addView(header);
         NestedScrollView scroll = new NestedScrollView(ctx);
@@ -311,7 +331,7 @@ final class PlayerBar implements Player.Listener {
         Ui.readAfter(cover.artMode, close);
         LinearLayout.LayoutParams modesSize = new LinearLayout.LayoutParams(modeWidth, Ui.WRAP);
         if (wide) {
-            header.addView(cover.modes, header.indexOfChild(close), modesSize);
+            header.addView(cover.modes, header.indexOfChild(details), modesSize);
         } else {
             modesSize.gravity = Gravity.CENTER_HORIZONTAL;
             modesSize.bottomMargin = ui.dp(8);
@@ -397,7 +417,7 @@ final class PlayerBar implements Player.Listener {
             timer.removeCallbacks(tick);
             dialog = null; largeArt = null; cover = null; dragging = false;
             title = artist = time = length = null;
-            toggle = shuffle = repeat = previous = next = null;
+            toggle = shuffle = repeat = previous = next = details = null;
             seek = null;
         });
         dialog.show();

@@ -311,6 +311,77 @@ public class RecordingMatcherTest {
         } catch (InterruptedException expected) { assertEquals("cancelled", expected.getMessage()); }
     }
 
+    @Test public void diagnosesConfirmedAmbiguousUnmatchedAndFailedLookups() throws Exception {
+        JSONObject a = song(201, 21, "Signal Lake", "Amber", "Sunlines", 201000)
+                .put("artworkUrl100", "https://is1-ssl.mzstatic.com/image/thumb/a.jpg");
+        JSONObject b = song(202, 22, "Signal Lake", "Grey", "Signal Lake - Single", 201400);
+
+        RecordingMatcher.Report confirmed = RecordingMatcher.diagnose(track("Signal Lake", "Amber", "", 201050), null, new Fixture(a, b));
+        assertEquals(RecordingMatcher.STATUS_MATCHED, confirmed.status());
+        assertNotNull(confirmed.match());
+        assertEquals("itunes:201", confirmed.match().recordingId());
+        assertEquals(Collections.singletonList("signal lake"), confirmed.queries());
+        assertFalse(confirmed.log().isEmpty());
+        assertFalse(confirmed.candidates().isEmpty());
+        assertEquals(201L, confirmed.candidates().get(0).trackId());
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/a.jpg", confirmed.candidates().get(0).artworkUrl());
+
+        RecordingMatcher.Report ambiguous = RecordingMatcher.diagnose(track("Signal Lake", "", "", 201150), null, new Fixture(a, b));
+        assertEquals(RecordingMatcher.STATUS_AMBIGUOUS, ambiguous.status());
+        assertNull(ambiguous.match());
+        assertTrue(ambiguous.reason().toLowerCase().contains("close"));
+        assertEquals(2, ambiguous.candidates().size());
+
+        RecordingMatcher.Report needsClue = RecordingMatcher.diagnose(track("Signal Lake", "", "", 0), null, new Fixture(a));
+        assertEquals(RecordingMatcher.STATUS_NO_MATCH, needsClue.status());
+        assertNull(needsClue.match());
+        assertTrue(needsClue.reason().toLowerCase().contains("clue"));
+        assertEquals(1, needsClue.candidates().size());
+
+        RecordingMatcher.Report badLength = RecordingMatcher.diagnose(track("Signal Lake", "", "", 260000), null, new Fixture(a));
+        assertEquals(RecordingMatcher.STATUS_NO_MATCH, badLength.status());
+        assertNull(badLength.match());
+        assertTrue(badLength.reason().toLowerCase().contains("duration"));
+        assertEquals(1, badLength.candidates().size());
+
+        RecordingMatcher.Report error = RecordingMatcher.diagnose(track("Signal Lake", "", "", 201000), null,
+                url -> { throw new IOException("offline"); });
+        assertEquals(RecordingMatcher.STATUS_ERROR, error.status());
+        assertNull(error.match());
+        assertEquals("offline", error.reason());
+        assertEquals(Collections.singletonList("signal lake"), error.queries());
+        assertTrue(error.log().stream().anyMatch(line -> line.contains("offline")));
+    }
+
+    @Test public void searchesCatalogAndResolvesCandidateCreditsWithFallback() throws Exception {
+        JSONObject compilation = song(301, 41, "Monsoon Arc", "North & West & Kaia", "Summer Superhits", 213000)
+                .put("collectionArtistName", "Various Artists")
+                .put("artworkUrl100", "https://is1-ssl.mzstatic.com/image/thumb/comp.jpg");
+        JSONObject duplicate = song(301, 41, "Monsoon Arc", "North & West & Kaia", "Summer Superhits", 213000);
+        JSONObject soundtrack = song(302, 42, "Desert Bell", "Ravi & Dhanu", "Mirage" + OST, 280000)
+                .put("collectionArtistName", "Score Team");
+        Fixture f = new Fixture(compilation, duplicate, soundtrack);
+        f.directory.add(artist(42, "Ravi"));
+        f.directory.add(artist(43, "Dhanu"));
+
+        List<RecordingMatcher.Candidate> found = RecordingMatcher.search("Monsoon", f);
+        assertEquals(2, found.size());
+        assertEquals(301L, found.get(0).trackId());
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/comp.jpg", found.get(0).artworkUrl());
+        assertEquals("Mirage", found.get(1).displayAlbum());
+
+        RecordingMatcher.Match resolved = RecordingMatcher.resolve(found.get(1), f);
+        assertEquals("itunes:302", resolved.recordingId());
+        assertEquals("Mirage", resolved.album());
+        assertEquals("Score Team", resolved.albumArtist());
+        assertEquals(Arrays.asList("Ravi", "Dhanu"), resolved.artists());
+
+        RecordingMatcher.Match fallback = RecordingMatcher.resolve(found.get(1), url -> { throw new IOException("timeout"); });
+        assertEquals("itunes:302", fallback.recordingId());
+        assertEquals("Ravi & Dhanu", fallback.artist());
+        assertEquals(Collections.singletonList("Ravi & Dhanu"), fallback.artists());
+    }
+
     private static Track track(String title, String artist, String album, long ms) {
         return new Track(null, title, artist, album, ms);
     }
