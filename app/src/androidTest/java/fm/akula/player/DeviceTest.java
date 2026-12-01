@@ -381,6 +381,48 @@ public class DeviceTest {
             ctx.getSharedPreferences(HiddenTracks.PREFS, Context.MODE_PRIVATE).edit().clear().commit();
         }
     }
+    @Test public void artistAndAlbumPagesFindMoreInDiscover() throws Exception {
+        instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33
+                ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE");
+        String tag = UUID.randomUUID().toString().substring(0, 8);
+        String title = "AkulaFind" + tag, artist = "Akula Finder " + tag, album = "Akula Album " + tag;
+        Uri download = publishWave(title);
+        String key = null;
+        try {
+            TrackCredits store = new TrackCredits(ctx);
+            Library.Scan raw = Library.read(ctx.getContentResolver(), true, null, new CancellationSignal());
+            Track track = store.apply(raw).tracks().stream().filter(t -> t.title().startsWith(title)).findFirst().get();
+            key = raw.info(track).source().key();
+            store.save(track, new RecordingMatcher.Match(UUID.randomUUID().toString(), title, artist,
+                    Arrays.asList(artist), album, artist, UUID.randomUUID().toString(), 90_000));
+            String albumQuery = Library.groups(store.apply(raw), false).stream().filter(g -> g.name().equals(album))
+                    .map(g -> (g.name() + " " + g.credit()).trim()).findFirst().get();
+            try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+                find(By.text("Artists")).click();
+                find(By.clazz("android.widget.EditText")).setText(artist);
+                find(By.clazz("android.widget.TextView").text(artist)).click();
+                find(By.desc("Find more by " + artist + " in Discover")).click();
+                find(By.clazz("android.widget.EditText").text(artist));
+                assertNotNull(device.wait(Until.findObject(By.text("Discover").selected(true)), 10000));
+                await("Find more did not start a Discover search",
+                        () -> !device.hasObject(By.text(ctx.getString(R.string.discover_ready))));
+                find(By.text("Library")).click();
+                find(By.desc("Find more by " + artist + " in Discover"));
+                find(By.text("Albums")).click();
+                find(By.clazz("android.widget.EditText")).setText(album);
+                find(By.clazz("android.widget.TextView").text(album)).click();
+                find(By.desc("Find more from " + album + " in Discover")).click();
+                find(By.clazz("android.widget.EditText").text(albumQuery));
+                find(By.text("Library")).click();
+                find(By.desc("Back to albums")).click();
+                await("Find more stayed visible on the album list",
+                        () -> !device.hasObject(By.desc("Find more from " + album + " in Discover")));
+            }
+        } finally {
+            ctx.getContentResolver().delete(download, null, null);
+            if (key != null) ctx.getSharedPreferences("track_credits_v1", Context.MODE_PRIVATE).edit().remove(key).commit();
+        }
+    }
     @Test public void discoverIsReadyWithoutApiKeySetup() {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             find(By.text("Discover")).click();
