@@ -223,6 +223,21 @@ public class RecordingMatcherTest {
         assertNull(identify(video, null, f));
     }
 
+    @Test public void acceptsATitleThatRunsOnIntoTheLyricOnlyWithTwoConfirmations() throws Exception {
+        Fixture f = new Fixture(song(171, 91, "Rain Letter", "Ivo Saar", "Paper Moon" + OST, 219000));
+        // An official lyric video: film and singer named, with an 18 s intro.
+        assertEquals("itunes:171", identify(track("Lyrical: Rain Letter Zindagi | Paper Moon | Ivo Saar", "", "", 237000),
+                null, f).recordingId());
+        assertEquals(Collections.singletonList("rain letter zindagi"), f.queries);
+        assertEquals("itunes:171", identify(track("Rain Letter Zindagi | Ivo Saar", "", "", 220000), null, f).recordingId());
+        assertNull("The singer alone", identify(track("Rain Letter Zindagi | Ivo Saar", "", "", 237000), null, f));
+        assertNull("The length alone", identify(track("Rain Letter Zindagi", "", "", 219000), null, f));
+        assertNull(identify(track("Rain Letter Sad Version | Paper Moon | Ivo Saar", "", "", 237000), null, f));
+        assertNull(identify(track("Rain Letter 2 | Paper Moon | Ivo Saar", "", "", 237000), null, f));
+        f = new Fixture(song(172, 91, "Rain", "Ivo Saar", "Paper Moon" + OST, 219000));
+        assertNull("A one-word name", identify(track("Rain Letter Zindagi | Paper Moon | Ivo Saar", "", "", 237000), null, f));
+    }
+
     @Test public void usesOnlyACorroboratingBasenameAndNeverQueriesPathsOrLinks() throws Exception {
         Library.Info hints = new Library.Info(new Library.Source(
                 "file:primary:Private Family/Uploads/Meadow - Silent Orbit (Official Video) [a1b2c3d4e5f].m4a",

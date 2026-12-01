@@ -171,7 +171,8 @@ you supply:
 
 Links are resolved on your computer to the video's title, channel and length.
 For a typed title, start with the video length as `[m:ss]`; without it, only
-an artist or film named in the title can confirm a match. Add `artist=Name`
+an artist or film named in the title can confirm a match, and a title that
+runs on past the song's name ("Kabhi Kabhi Aditi Zindagi") needs both. Add `artist=Name`
 when Library shows an artist for the file. The script builds and installs the
 debug build, then uses a running emulator, starts one, or uses the device
 given by `-Serial`; this restarts akula.fm Preview on that device. It makes

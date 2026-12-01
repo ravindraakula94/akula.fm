@@ -11,7 +11,8 @@ prompted. A typed title can start with the video's length and end with the artis
     [4:28] Kesariya - Brahmastra artist=Arijit Singh
 
 Links are resolved on this computer to their title, channel and length. Include the length for typed
-titles: without it, the app only accepts a match that the title's artist or film confirms.
+titles: without it, the app only accepts a match that the title's artist or film confirms, and a title that
+runs on past the song's name ("Kabhi Kabhi Aditi Zindagi") needs both.
 
 The app's own matcher runs inside the debug build on a running emulator, starts one if needed, or uses the
 device given by -Serial. It makes the same Apple catalog requests as the app, spaced 3.1 seconds apart,

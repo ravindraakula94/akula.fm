@@ -72,6 +72,12 @@ final class RecordingMatcher {
     private static final Pattern NON_WORD = Pattern.compile("[^\\p{L}\\p{M}\\p{N}]+");
     private static final Pattern MOVIE_NOISE = pattern("\\s+(?:(?:movie|film|video)\\s+)?(?:songs?|movie|film)$");
     private static final Pattern UPLOAD_WORD = Pattern.compile(" (?:video|lyrics?|lyrical|mv)$");
+    // After a song's name these label another take or a clip, not the lyric that follows the name.
+    private static final Pattern TAKE = pattern("\\d|\\b(?:version|mix|mashup|medley|recreated|reprised|edit|extended|"
+            + "sad|happy|male|female|duet|solo|dj|dhol|reverb|nightcore|ringtone|status|reels?|shorts?|bgm|theme|intro|"
+            + "outro|teaser|promo|trailer|dialogues?|scene|jukebox|nonstop|reaction|tutorial|chords|parody|part|pt|vol|"
+            + "chapter)\\b");
+    private static final int EXACT = 0, LOOSE = 1, OPENING = 2;
     private static final Pattern LATIN_MARKS = Pattern.compile("(?<=\\p{IsLatin})\\p{M}+");
     private static final Pattern RELEASED = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z");
 
@@ -233,6 +239,16 @@ final class RecordingMatcher {
         if ((last.equals("song") || last.equals("songs")) && base.substring(0, cut).indexOf(' ') > 0)
             return base.substring(0, cut);
         return base;
+    }
+
+    /** Lyric uploads often run a song's name on into its next words: "Kabhi Kabhi Aditi Zindagi". */
+    private static boolean opens(String base, Song s) {
+        for (String name : new String[] {s.title.base, s.alias}) {
+            if (name.indexOf(' ') < 0 || !base.startsWith(name + " ")) continue;
+            String rest = base.substring(name.length() + 1);
+            if (rest.split(" ").length <= 4 && !TAKE.matcher(rest).find()) return true;
+        }
+        return false;
     }
 
     private static String fold(String s) {
@@ -457,13 +473,14 @@ final class RecordingMatcher {
         return new Clues(artist, album);
     }
 
-    /** Loose matching drops an upload label ("… Video") from the local title. */
-    private static Title matchingTitle(Local local, Song s, boolean loose) {
+    /** Loose matching drops an upload label ("… Video") from the local title; an opening match ignores its lyric tail. */
+    private static Title matchingTitle(Local local, Song s, int tier) {
         if (!local.modes.equals(s.title.modes) || !local.languages.isEmpty() && !s.languages.equals(local.languages)
                 || !local.films.isEmpty() && !local.films.contains(albumKey(s.film))) return null;
         for (Title t : local.titles) {
-            String base = loose ? bare(t.base) : t.base;
-            if ((named(base, s) || filmPrefixed(base, s)) && sameFeature(t, s) && t.versions.equals(s.title.versions)) return t;
+            String base = tier == LOOSE ? bare(t.base) : t.base;
+            boolean named = tier == OPENING ? opens(base, s) : named(base, s) || filmPrefixed(base, s);
+            if (named && sameFeature(t, s) && t.versions.equals(s.title.versions)) return t;
         }
         return null;
     }
@@ -494,12 +511,14 @@ final class RecordingMatcher {
         return true;
     }
 
-    private static Rated rate(Local local, Song s, Title match, Clues clues) {
+    private static Rated rate(Local local, Song s, Title match, Clues clues, boolean opening) {
         boolean clue = clues.artist || clues.album;
         boolean timed = local.ms > 0 && s.ms > 0;
         long delta = timed ? Math.abs(local.ms - s.ms) : Long.MAX_VALUE;
         boolean tight = delta <= 2300;
         if (local.ms > 0 && !timed && !(clues.album && clues.artist)) return null;
+        // A title that runs past Apple's name needs two of: the artist, the film or album, the recording's length.
+        if (opening && (clues.artist ? 1 : 0) + (clues.album ? 1 : 0) + (delta <= 6500 ? 1 : 0) < 2) return null;
         // Music videos often add an intro or outro; allow up to a minute only when the title names the artist or album.
         if (timed && delta > (clue ? 60000 : 6500)) return null;
         if (local.titles.size() > 1 && match != local.titles.get(local.titles.size() - 1) && !clue) return null;
@@ -540,20 +559,27 @@ final class RecordingMatcher {
     }
 
     private static Song select(Local local, Iterable<Song> songs) {
-        Map<Song,Title> exact = new LinkedHashMap<>(), loose = new LinkedHashMap<>();
+        Map<Song,Title> exact = new LinkedHashMap<>(), loose = new LinkedHashMap<>(), opening = new LinkedHashMap<>();
         for (Song s : songs) {
-            Title match = matchingTitle(local, s, false);
+            Title match = matchingTitle(local, s, EXACT);
             if (match != null) exact.put(s, match);
-            else if ((match = matchingTitle(local, s, true)) != null) loose.put(s, match);
+            else if ((match = matchingTitle(local, s, LOOSE)) != null) loose.put(s, match);
+            else if ((match = matchingTitle(local, s, OPENING)) != null) opening.put(s, match);
         }
         // "The Winter Song" is not "The Winter" unless Apple has nothing usable under the full title.
-        Song winner = choose(local, exact);
-        if (winner != null || loose.isEmpty()) return winner;
-        exact.putAll(loose);
-        return choose(local, exact);
+        Song winner = choose(local, exact, Collections.emptySet());
+        if (winner != null) return winner;
+        if (!loose.isEmpty()) {
+            exact.putAll(loose);
+            winner = choose(local, exact, Collections.emptySet());
+            if (winner != null) return winner;
+        }
+        if (opening.isEmpty()) return null;
+        exact.putAll(opening);
+        return choose(local, exact, opening.keySet());
     }
 
-    private static Song choose(Local local, Map<Song,Title> matched) {
+    private static Song choose(Local local, Map<Song,Title> matched, Set<Song> openings) {
         // A film single repeats the soundtrack's recording. Drop it before its clues can block the album track.
         Map<Song,Title> kept = new LinkedHashMap<>(matched);
         for (Song single : matched.keySet()) if (single.single && !single.film.isEmpty()) for (Song album : matched.keySet())
@@ -568,7 +594,7 @@ final class RecordingMatcher {
             Clues clues = clues(local, entry.getKey(), entry.getValue());
             knownAlbum |= clues.album;
             knownArtist |= clues.artist;
-            Rated row = rate(local, entry.getKey(), entry.getValue(), clues);
+            Rated row = rate(local, entry.getKey(), entry.getValue(), clues, openings.contains(entry.getKey()));
             if (row != null) rows.add(row);
         }
         // Source quality breaks ties between editions, never between different recordings or performers.
