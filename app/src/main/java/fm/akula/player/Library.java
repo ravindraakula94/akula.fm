@@ -90,24 +90,39 @@ final class Library {
         return new Scan(tracks, byUri, android.text.TextUtils.join("\n", errors), credits);
     }
 
-    private static Cursor mediaRows(ContentResolver r, boolean all, CancellationSignal cancel) {
+    private static Cursor mediaRows(ContentResolver r, Uri from, String selection, String[] args, CancellationSignal cancel) {
         List<String> cols = new ArrayList<>(Arrays.asList(Media._ID, Media.VOLUME_NAME, Media.DISPLAY_NAME,
                 Media.TITLE, Media.ARTIST, Media.ALBUM, Media.DURATION, Media.RELATIVE_PATH, Media.SIZE,
                 Media.DATE_MODIFIED, Media.DATE_ADDED));
-        String selection = Media.IS_PENDING + "=0" + (all ? "" : " AND " + Media.RELATIVE_PATH + "=?");
-        String[] args = all ? null : new String[]{AudioDownload.DIRECTORY};
         String[] base = cols.toArray(new String[0]);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Collections.addAll(cols, Media.ALBUM_ARTIST, Media.COMPILATION, Media.GENERATION_ADDED, Media.GENERATION_MODIFIED);
-            try { return r.query(Media.EXTERNAL_CONTENT_URI, cols.toArray(new String[0]), selection, args, null, cancel); }
+            try { return r.query(from, cols.toArray(new String[0]), selection, args, null, cancel); }
             catch (IllegalArgumentException ignored) { /* Some providers expose only the Android 10 projection. */ }
         }
-        return r.query(Media.EXTERNAL_CONTENT_URI, base, selection, args, null, cancel);
+        return r.query(from, base, selection, args, null, cancel);
+    }
+
+    /** One MediaStore audio item exactly as {@link #read} sees it; the scan is empty if the item is gone or pending. */
+    static Scan media(ContentResolver r, Uri item, CancellationSignal cancel) {
+        List<Track> tracks = new ArrayList<>();
+        Map<String,Info> credits = new HashMap<>();
+        readMedia(r, mediaRows(r, item, Media.IS_PENDING + "=0", null, cancel), tracks, new HashMap<>(), credits, cancel);
+        Map<String,Track> byUri = new HashMap<>();
+        for (Track track : tracks) byUri.put(track.uri().toString(), track);
+        return new Scan(tracks, byUri, "", credits);
     }
 
     private static void readMedia(ContentResolver r, List<Track> out, Map<String,Track> paths,
                                   Map<String,Info> credits, boolean all, CancellationSignal cancel) {
-        try (Cursor c = mediaRows(r, all, cancel)) {
+        String selection = Media.IS_PENDING + "=0" + (all ? "" : " AND " + Media.RELATIVE_PATH + "=?");
+        String[] args = all ? null : new String[]{AudioDownload.DIRECTORY};
+        readMedia(r, mediaRows(r, Media.EXTERNAL_CONTENT_URI, selection, args, cancel), out, paths, credits, cancel);
+    }
+
+    private static void readMedia(ContentResolver r, Cursor rows, List<Track> out, Map<String,Track> paths,
+                                  Map<String,Info> credits, CancellationSignal cancel) {
+        try (Cursor c = rows) {
             if (c == null) throw new IllegalStateException("MediaStore is unavailable.");
             int albumArtist = -1, compilation = -1, added = -1, changed = -1;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
