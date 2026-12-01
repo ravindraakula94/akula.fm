@@ -9,6 +9,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -47,16 +48,23 @@ final class ExclusionSettings {
         }
         String[] labels = new String[choices.size()];
         boolean[] checked = new boolean[choices.size()];
+        List<String> paths = new ArrayList<>(choices.size());
         for (int i = 0; i < labels.length; i++) {
             Exclusions.Folder folder = choices.get(i);
             labels[i] = folder.label() + "  \u00b7  " + songs(folder.songs());
             checked[i] = folder.excluded();
+            paths.add(folder.path());
         }
         new AlertDialog.Builder(app).setTitle("Excluded folders")
-                .setMultiChoiceItems(labels, checked, (d, which, on) -> checked[which] = on)
+                .setMultiChoiceItems(labels, checked, (d, which, on) -> {
+                    int above = Exclusions.check(paths, checked, which, on);
+                    ListView list = ((AlertDialog) d).getListView();
+                    for (int i = 0; i < checked.length; i++) list.setItemChecked(i, checked[i]);
+                    if (above >= 0) app.message("Uncheck " + choices.get(above).label() + " to include this folder.");
+                })
                 .setPositiveButton("Save", (d, w) -> {
                     List<String> chosen = new ArrayList<>();
-                    for (int i = 0; i < checked.length; i++) if (checked[i]) chosen.add(choices.get(i).path());
+                    for (int i = 0; i < checked.length; i++) if (checked[i]) chosen.add(paths.get(i));
                     if (store.setFolders(chosen)) app.exclusionsChanged("Excluded folders saved");
                 })
                 .setNegativeButton("Cancel", null).show();
