@@ -2,11 +2,14 @@ package fm.akula.player;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.app.RecoverableSecurityException;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
+import android.database.Cursor;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -16,6 +19,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.OperationCanceledException;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
@@ -33,7 +37,9 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -41,7 +47,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends ComponentActivity {
-    private static final int AUDIO_REQUEST = 10, FOLDER_REQUEST = 11;
+    private static final int AUDIO_REQUEST = 10, FOLDER_REQUEST = 11, DELETE_REQUEST = 12;
     private static final String[] DESTINATIONS = {"Library", "Playlists", "Discover"};
     private static final String CREDIT_WARNING = "Couldn't read saved song details. Showing the original file details.";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -82,6 +88,9 @@ public final class MainActivity extends ComponentActivity {
     private final View[] screens = new View[DESTINATIONS.length];
     private final Button[] tabs = new Button[DESTINATIONS.length];
     private int tab;
+    /** A confirmed delete; {@code uris} starts with the track URI, then any folder URIs that alias it. */
+    private record Deletion(Uri uri, String title, ArrayList<String> uris) {}
+    private Deletion pendingDelete;
     private final OnBackPressedCallback backCallback = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() {
             if (tab == 0) library.back(); else playlists.back();
@@ -166,6 +175,9 @@ public final class MainActivity extends ComponentActivity {
             library.restore(state.getInt("mode"), state.getString("group", ""), state.getString("filter", ""));
             playlists.id = state.getLong("playlist", -1);
             playlists.name = state.getString("playlistName", "");
+            ArrayList<String> uris = state.getStringArrayList("deleteUris");
+            if (uris != null && !uris.isEmpty())
+                pendingDelete = new Deletion(Uri.parse(uris.get(0)), state.getString("deleteTitle", ""), uris);
         }
         show(state == null ? 0 : state.getInt("tab"));
         root.requestFocus();
@@ -196,6 +208,10 @@ public final class MainActivity extends ComponentActivity {
         state.putLong("playlist", playlists.id);
         state.putString("playlistName", playlists.name);
         state.putString("discover", discover.query());
+        if (pendingDelete != null) {
+            state.putStringArrayList("deleteUris", pendingDelete.uris());
+            state.putString("deleteTitle", pendingDelete.title());
+        }
     }
     void syncBack() {
         if (library != null && playlists != null)
@@ -317,6 +333,76 @@ public final class MainActivity extends ComponentActivity {
         if (lastRawScan != null) applyLastScan(); else refresh();
         message("Removed from library. Restore it in Folders.");
     }
+    void deleteTrack(Track track) {
+        new AlertDialog.Builder(this).setTitle("Delete from device?")
+                .setMessage(track.title() + " will be permanently deleted from this device.")
+                .setPositiveButton("Delete", (d, w) -> {
+                    Deletion request = new Deletion(track.uri(), track.title(), aliases(track.uri()));
+                    disk.execute(() -> deleteFile(request, true));
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+    private ArrayList<String> aliases(Uri uri) {
+        ArrayList<String> uris = new ArrayList<>(List.of(uri.toString()));
+        for (Map.Entry<String, Track> entry : byUri.entrySet())
+            if (entry.getValue().uri().equals(uri) && !uris.contains(entry.getKey())) uris.add(entry.getKey());
+        return uris;
+    }
+    /** Runs on {@code disk}. {@code ask} allows one system prompt for media the app didn't save itself. */
+    private void deleteFile(Deletion request, boolean ask) {
+        Uri uri = request.uri();
+        boolean media = MediaStore.AUTHORITY.equals(uri.getAuthority()), done;
+        IntentSender consent = null;
+        try {
+            done = media ? getContentResolver().delete(uri, null, null) > 0 || gone(uri)
+                    : DocumentsContract.deleteDocument(getContentResolver(), uri);
+        } catch (FileNotFoundException e) {
+            done = true;
+        } catch (SecurityException e) {
+            done = media && gone(uri);
+            if (!done && media && ask) consent = consent(uri, e);
+        } catch (RuntimeException e) {
+            done = false;
+        }
+        if (done) Artwork.forget(this, uri);
+        boolean deleted = done;
+        IntentSender sender = consent;
+        String failure = !media && checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                != PackageManager.PERMISSION_GRANTED ? "Choose the folder again to allow deleting." : "Couldn't delete " + request.title() + ".";
+        main.post(() -> {
+            if (isDestroyed()) return;
+            if (deleted) cleanUp(request);
+            else if (sender != null) prompt(request, sender);
+            else message(failure);
+        });
+    }
+    private IntentSender consent(Uri uri, SecurityException e) {
+        try {
+            if (Build.VERSION.SDK_INT >= 30)
+                return MediaStore.createDeleteRequest(getContentResolver(), Collections.singletonList(uri)).getIntentSender();
+            return e instanceof RecoverableSecurityException r ? r.getUserAction().getActionIntent().getIntentSender() : null;
+        } catch (RuntimeException failed) { return null; }
+    }
+    /** MediaStore reports a missing row as a SecurityException, so check whether it's already gone. */
+    private boolean gone(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{MediaStore.Audio.Media._ID}, null, null, null)) {
+            return c != null && c.getCount() == 0;
+        } catch (RuntimeException e) { return false; }
+    }
+    private void prompt(Deletion request, IntentSender sender) {
+        pendingDelete = request;
+        try { startIntentSenderForResult(sender, DELETE_REQUEST, null, 0, 0, 0); }
+        catch (IntentSender.SendIntentException e) {
+            pendingDelete = null;
+            message("Couldn't delete " + request.title() + ".");
+        }
+    }
+    private void cleanUp(Deletion request) {
+        player.remove(request.uri().toString());
+        playlists.removeEverywhere(request.uris());
+        message("Deleted " + request.title());
+        refresh();
+    }
     private void removedRecordings() {
         List<HiddenTracks.Entry> removed = hidden.entries(lastRawScan);
         if (removed.isEmpty()) {
@@ -366,7 +452,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private void chooseFolder() {
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         pick.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
         pick.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
                 "com.android.externalstorage.documents", "primary:Download"));
@@ -375,10 +461,19 @@ public final class MainActivity extends ComponentActivity {
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == DELETE_REQUEST) {
+            Deletion request = pendingDelete;
+            pendingDelete = null;
+            if (request != null && result == RESULT_OK) disk.execute(() -> deleteFile(request, false));
+            return;
+        }
         if (code != FOLDER_REQUEST || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        int read = Intent.FLAG_GRANT_READ_URI_PERMISSION, modes = data.getFlags() & (read | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         try {
-            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            // Keep write access so Delete from device works in this folder; fall back to read if write can't be kept.
+            try { getContentResolver().takePersistableUriPermission(uri, modes | read); }
+            catch (SecurityException e) { getContentResolver().takePersistableUriPermission(uri, read); }
         } catch (SecurityException e) { message("This folder didn't grant lasting read access. Choose a different folder."); return; }
         setFolder(uri);
     }
@@ -386,7 +481,8 @@ public final class MainActivity extends ComponentActivity {
         Uri old = tree();
         prefs.edit().putString("tree", uri == null ? "" : uri.toString()).apply();
         if (old != null && !old.equals(uri)) {
-            try { getContentResolver().releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            try { getContentResolver().releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
             catch (SecurityException e) { message("The old folder permission was already unavailable."); }
         }
         observe();

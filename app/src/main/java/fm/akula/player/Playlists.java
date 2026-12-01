@@ -57,6 +57,15 @@ final class Playlists extends SQLiteOpenHelper {
     void remove(long id, String uri) {
         getWritableDatabase().delete("songs", "list_id=? AND uri=?", new String[]{Long.toString(id),uri});
     }
+    /** Drops every row for these URIs from all playlists, e.g. a deleted song and the folder URIs that alias it. */
+    void removeEverywhere(List<String> uris) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String uri : uris) db.delete("songs", "uri=?", new String[]{uri});
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
     void move(long id, String uri, int delta) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();

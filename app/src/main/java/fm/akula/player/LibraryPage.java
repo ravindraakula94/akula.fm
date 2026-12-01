@@ -181,7 +181,7 @@ final class LibraryPage {
                 String artist = Library.credit(t.artist()), album = Library.albumName(t.album());
                 String detail = (artist.isEmpty() ? "Artist not tagged" : artist) + (album.isEmpty() ? "" : "  \u00b7  " + album);
                 rows.add(new Ui.Row(t.title(), detail, t.duration() > 0 ? Track.time(t.duration()) : "", null,
-                        () -> app.player.play(queue, t), () -> app.playlists.trackOptions(t, () -> app.hideTrack(t))));
+                        () -> app.player.play(queue, t), () -> app.playlists.trackOptions(t, () -> app.hideTrack(t), () -> app.deleteTrack(t))));
             }
         }
         String label;
