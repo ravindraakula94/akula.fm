@@ -41,11 +41,13 @@ switch inside it. They can be reviewed independently.
 - [ ] `SRC-01` **Allow device audio** is a highlighted button centered on the first-open Library, with the "Allow audio access or choose a music folder to get started." message below it. It requests Android permission to browse device music. A selected folder and the app's own imports can still be used without broad access.
 - [ ] `SRC-02` Offer **App settings** when Android will no longer show the audio permission prompt.
 - [ ] `SRC-03` **Folders** opens **Music folders**, explains which locations Android indexes, and shows the current extra folder or **None**.
-- [ ] `SRC-04` **Choose folder** opens Android's folder picker to add or replace one extra music folder, including its subfolders.
+- [ ] `SRC-04` **Choose folder** opens Android's folder picker to add or replace one extra music folder, including its subfolders. The app keeps write access so songs found only in that folder can be deleted; for a folder chosen with read-only access in an earlier version, choose it again before deleting.
 - [ ] `SRC-05` **Remove folder** stops using the extra folder without deleting its audio files.
 - [ ] `SRC-06` **Refresh** rescans the library on demand.
 - [ ] `SRC-07` Update the list on return to the app and as media changes while it is open. A song found through both the folder and Android's index appears only once.
 - [ ] `SRC-08` **Removed recordings** in **Music folders** lists audio files hidden from the library and lets you add individual recordings or all of them back.
+- [ ] `SRC-09` **Excluded folders** in **Music folders** lists the folders that hold songs, with song counts. Songs in a checked folder or its subfolders are left out of the library and automatic lookups and show as unavailable in playlists; the files stay on the device.
+- [ ] `SRC-10` **Exclusion patterns** in **Music folders** adds or removes case-insensitive patterns, where `*` matches any text and `?` one character, such as `*ringtone*` or `*.amr`. Each pattern is checked against the file name, its path such as `Music/WhatsApp Audio/note.opus`, and the song title, and shows how many songs it excludes, updating as you type.
 
 ### Library: browsing and playback
 
@@ -56,8 +58,10 @@ switch inside it. They can be reviewed independently.
 - [ ] `LIB-05` **Artists** groups confirmed songs under each credited performer. Tap an artist to see their tracks.
 - [ ] `LIB-06` **Albums** groups confirmed songs by release, including film soundtracks and compilations. Rows show the album credit and track count.
 - [ ] `LIB-07` Return from an artist or album to its list with the in-page back button or Android Back.
-- [ ] `LIB-08` Show track/artist/album counts, scanning status, permission or lookup warnings, and distinct empty, unconfirmed and no-match messages.
+- [ ] `LIB-08` Show track/artist/album counts, scanning status, permission or lookup warnings, and distinct empty, all-excluded, unconfirmed and no-match messages.
 - [ ] `LIB-09` From a song's **More options**, choose **Remove from library** to hide unwanted recordings from Songs, Artists, Albums and automatic lookups without deleting the audio file.
+- [ ] `LIB-10` From a song's **More options**, choose **Delete from device** and confirm to permanently delete its audio file. The song also leaves the play queue and every playlist. Android asks for approval first when this installation didn't save the file, for example songs from another app or from before a reinstall.
+- [ ] `LIB-11` On an open artist or album, **Find more** switches to Discover and searches YouTube for that artist, or for the album name with its credit.
 
 ### Library: automatic song info
 
@@ -96,8 +100,8 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 ### Artwork and inline lyrics on the player card
 
 - [ ] `CARD-01` Display embedded album art from a local audio file in the mini-player and expanded sheet.
-- [ ] `CARD-02` Remember a downloaded video's thumbnail when available and use it as that track's cover during offline playback.
-- [ ] `CARD-03` Show the illustrated record sleeve when neither a saved thumbnail nor embedded art is available.
+- [ ] `CARD-02` Write a Discover download's cover into the audio file (Opus, Vorbis, M4A, FLAC or MP3), using YouTube's sharpest thumbnail when available. The cover survives reinstalls and also shows on the lock screen and media notification; other files keep a private copy.
+- [ ] `CARD-03` Show the illustrated record sleeve when the file has no embedded art and no private cover is kept for it.
 - [ ] `CARD-04` Show **Artwork / Lyrics** on the expanded card only when usable words are ready for the confirmed recording. Otherwise show artwork without a switch.
 - [ ] `CARD-05` Read scrollable plain lyrics and their source in place of the cover; switch back to artwork without interrupting playback. There is no karaoke highlighting.
 - [ ] `CARD-06` Prefer original words in Latin letters for non-English recordings; label automatic romanization when used. Reuse saved lyrics locally on later plays.
@@ -125,20 +129,36 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 
 ## Usage notes
 
-### Visual previews
+### Player and Library
 
-The v0.4.0 UI previews update **akula.fm Preview** in place. The palette and
-playback behavior are unchanged. Now Playing uses a bottom sheet with artwork,
-a timeline, and labeled transport symbols; tap the mini-player to open it.
-The mini-player and listening sheet display embedded covers and remember the
-thumbnail of newly saved videos when available. They read artwork locally
-during playback. Older files with no artwork use the illustrated sleeve.
+Now Playing uses a bottom sheet with artwork, a timeline, and labeled
+transport symbols; tap the mini-player to open it. Artwork is read locally
+during playback. Files with no artwork use the illustrated sleeve.
 Library and Playlists use numbered song rows with right-aligned durations.
 The segmented Library filter switches between songs, artists, and albums;
-the folder and refresh symbols keep the same actions as before.
-Discover searches YouTube directly without an API key. Results pair wide
-thumbnails with the title and channel; tap a row for **Open YouTube** or
-**Download**. Pasting a video link still works without a search key.
+the folder symbol opens **Music folders** and the refresh symbol rescans.
+An open artist or album has **Find more**, which searches Discover for more
+of their songs.
+
+#### Covers
+
+Songs saved from Discover carry the video's thumbnail inside the audio file,
+so the cover survives reinstalling the app and also appears on the lock
+screen and media notification. When a file can't hold a cover, the app keeps
+it in its private storage instead, which uninstalling clears. Earlier versions
+kept every Discover cover only in private storage, so those songs lose their
+cover if the app is uninstalled; downloading the song again restores it.
+
+#### Removing, deleting and excluding songs
+
+**Remove from library** hides one recording and leaves its file alone;
+**Removed recordings** in **Music folders** brings it back. **Delete from
+device** permanently deletes the file and takes the song out of the play queue
+and every playlist. Android asks first when this installation didn't save the
+file. **Excluded folders** and **Exclusion patterns** in **Music folders** hide
+whole folders or matching names, such as ringtones or voice notes, without
+touching the files. Removed and excluded songs show as **Unavailable track**
+in playlists until you bring them back.
 
 #### Song details and lyrics
 
@@ -184,7 +204,8 @@ installed build.
 Search YouTube directly without an API key. Each result shows its thumbnail,
 title, and channel. Tap a result, then **Download**. The app sends that video's
 watch URL directly to the embedded downloader and saves its best accessible
-audio in `Music/akula.fm`. It does not inspect the description for a file link.
+audio in `Music/akula.fm`, with the video's sharpest thumbnail inside the file
+as its cover. It does not inspect the description for a file link.
 **Open YouTube** is the other result action. Pasting a single YouTube video
 link works the same way.
 
