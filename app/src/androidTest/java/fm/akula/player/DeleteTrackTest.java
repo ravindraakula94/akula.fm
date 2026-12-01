@@ -173,11 +173,17 @@ public class DeleteTrackTest {
         scan(title);
         for (Playlists.Entry entry : db.all()) if (entry.name().equals(name)) db.delete(entry.id());
     }
-    /** Android 10 doesn't index files the shell adds or removes, so ask MediaStore to scan the path. */
-    private void scan(String title) throws InterruptedException {
-        if (Build.VERSION.SDK_INT >= 30) return;
+    /**
+     * Ask MediaStore to scan the path: Android 10 doesn't index files the shell adds or removes, and later versions keep
+     * the shell's new files pending, so hidden from the app, until they are scanned.
+     */
+    private void scan(String title) throws IOException, InterruptedException {
         String path = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                 "AkulaTest/" + title + ".wav").getPath();
+        if (Build.VERSION.SDK_INT >= 30) {
+            shell("content call --uri content://media --method scan_file --arg " + path);
+            return;
+        }
         CountDownLatch done = new CountDownLatch(1);
         MediaScannerConnection.scanFile(ctx, new String[]{path}, null, (scanned, uri) -> done.countDown());
         done.await(10, TimeUnit.SECONDS);
