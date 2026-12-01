@@ -2,6 +2,7 @@ package fm.akula.player;
 
 import android.graphics.Color;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.Gravity;
@@ -20,8 +21,8 @@ final class LibraryPage {
     private final MainActivity app;
     private final Ui ui;
     private final Button[] filters = new Button[3];
-    private final Button permission, back, allowDevice;
-    private final LinearLayout welcome;
+    private final Button permission, back, findMore, allowDevice;
+    private final LinearLayout welcome, groupBar;
     private final TextView info;
     private final EditText search;
     private final ListView list;
@@ -29,6 +30,7 @@ final class LibraryPage {
     String group = "";
     private Library.Scan scan = new Library.Scan(Collections.emptyList(), Collections.emptyMap(), "");
     private List<Library.Group> artistGroups, albumGroups;
+    private Library.Group shown;
     private boolean scanning, loaded;
 
     LibraryPage(MainActivity app, Ui ui, LinearLayout page) {
@@ -63,8 +65,19 @@ final class LibraryPage {
             ui.grow(modes, filters[i]);
         }
         controls.addView(modes);
+        groupBar = ui.row();
+        // The holder lets the back pill wrap its label yet ellipsize long names before "Find more".
+        LinearLayout backHolder = ui.row();
         back = ui.pill("", false, this::back);
-        controls.addView(back, Ui.WRAP, Ui.WRAP);
+        back.setMaxLines(1);
+        back.setEllipsize(TextUtils.TruncateAt.END);
+        backHolder.addView(back, Ui.WRAP, Ui.WRAP);
+        ui.grow(groupBar, backHolder);
+        findMore = ui.pill("Find more", false, this::findMore);
+        LinearLayout.LayoutParams findParams = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
+        findParams.setMarginStart(ui.dp(8));
+        groupBar.addView(findMore, findParams);
+        controls.addView(groupBar, Ui.MATCH, Ui.WRAP);
         permission = ui.pill("Allow device audio", false, app::requestAudio);
         controls.addView(permission, Ui.WRAP, Ui.WRAP);
         info = ui.text("", 13, Ui.SOFT);
@@ -114,6 +127,11 @@ final class LibraryPage {
         render();
     }
     void back() { group = ""; render(); }
+    private void findMore() {
+        Library.Group g = shown;
+        if (g == null) return;
+        app.discover(mode == 1 ? g.name() : (g.name() + " " + g.credit()).trim());
+    }
     private List<Library.Group> groups() {
         if (mode == 0) return Collections.emptyList();
         if (mode == 1) {
@@ -133,9 +151,12 @@ final class LibraryPage {
             if (selected == null && loaded) group = "";
         }
         boolean grouped = mode != 0 && group.isEmpty();
-        back.setVisibility(group.isEmpty() ? View.GONE : View.VISIBLE);
+        shown = selected;
+        groupBar.setVisibility(group.isEmpty() ? View.GONE : View.VISIBLE);
         back.setText(app.getString(R.string.group_back, selected != null ? selected.name() : mode == 1 ? "Artists" : "Albums"));
         back.setContentDescription("Back to " + (mode == 1 ? "artists" : "albums"));
+        findMore.setVisibility(selected == null ? View.GONE : View.VISIBLE);
+        if (selected != null) findMore.setContentDescription("Find more " + (mode == 1 ? "by " : "from ") + selected.name() + " in Discover");
         boolean welcoming = !app.canReadAudio() && scan.tracks().isEmpty() && scan.warning().isEmpty() && app.hiddenCount() == 0;
         welcome.setVisibility(welcoming ? View.VISIBLE : View.GONE);
         list.setVisibility(welcoming ? View.GONE : View.VISIBLE);

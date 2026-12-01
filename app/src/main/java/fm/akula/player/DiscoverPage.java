@@ -79,6 +79,11 @@ final class DiscoverPage {
         ui.fill(page, list);
     }
     String query() { return query == null ? "" : query.getText().toString(); }
+    void search(String q) {
+        query.setText(q);
+        query.setSelection(query.length());
+        submit();
+    }
     private void cancel() {
         generation++;
         if (request != null) request.cancel(true);

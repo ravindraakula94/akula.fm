@@ -98,15 +98,39 @@ final class Artwork {
         opts.inJustDecodeBounds = false;
         return BitmapFactory.decodeByteArray(picture, 0, picture.length, opts);
     }
-    private static File coverFile(Context app, Uri track) {
-        if (!track.toString().startsWith(IMPORTS + "/")) return null;
-        String id = track.getLastPathSegment();
-        if (id == null || !id.matches("[0-9]+")) return null;
+    /** A JPEG cover and its pixel size. */
+    record Cover(byte[] jpeg, int width, int height) {}
+
+    /** Private covers for the current MediaStore collection, or null when MediaStore has no version. */
+    static File coverDirectory(Context app) {
         String version = MediaStore.getVersion(app);
         if (version == null) return null;
         // After a MediaStore database rebuild an old numeric ID may belong to a different song.
         String collection = UUID.nameUUIDFromBytes(version.getBytes(StandardCharsets.UTF_8)).toString();
-        return new File(new File(app.getNoBackupFilesDir(), "covers/" + collection), id + ".jpg");
+        return new File(app.getNoBackupFilesDir(), "covers/" + collection);
+    }
+    static File coverFile(Context app, Uri track) {
+        if (!track.toString().startsWith(IMPORTS + "/")) return null;
+        String id = track.getLastPathSegment();
+        if (id == null || !id.matches("[0-9]+")) return null;
+        File directory = coverDirectory(app);
+        return directory == null ? null : new File(directory, id + ".jpg");
+    }
+    /** Keeps a private copy of the cover for a track whose file could not carry it. */
+    static void remember(Context ctx, Uri track, Cover cover) throws IOException {
+        File path = coverFile(ctx, track);
+        if (path == null) throw new IOException("Unable to identify artwork for saved media.");
+        Files.createDirectories(path.getParentFile().toPath());
+        AtomicFile atomic = new AtomicFile(path);
+        FileOutputStream out = atomic.startWrite();
+        try {
+            out.write(cover.jpeg());
+            atomic.finishWrite(out);
+        } catch (IOException e) { atomic.failWrite(out); throw e; }
+    }
+    static void forget(Context ctx, Uri track) {
+        File path = coverFile(ctx, track);
+        if (path != null) new AtomicFile(path).delete();
     }
     static Uri remember(Context ctx, String fileName, YouTube.Video video, Bitmap cached) throws IOException {
         Uri track;

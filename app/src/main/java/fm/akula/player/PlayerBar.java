@@ -39,8 +39,10 @@ import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 import com.google.common.util.concurrent.ListenableFuture;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
 final class PlayerBar implements Player.Listener {
@@ -164,6 +166,18 @@ final class PlayerBar implements Player.Listener {
         controller.setMediaItems(items, index, 0);
         controller.prepare();
         controller.play();
+    }
+    /** Media IDs in the play queue, or null while the player isn't connected. */
+    Set<String> queued() {
+        if (controller == null || !controller.isConnected()) return null;
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < controller.getMediaItemCount(); i++) ids.add(controller.getMediaItemAt(i).mediaId);
+        return ids;
+    }
+    void remove(String mediaId) {
+        if (controller == null || !controller.isConnected()) return;
+        for (int i = controller.getMediaItemCount() - 1; i >= 0; i--)
+            if (mediaId.equals(controller.getMediaItemAt(i).mediaId)) controller.removeMediaItem(i);
     }
     private void togglePlayback() {
         if (controller == null || controller.getCurrentMediaItem() == null) return;

@@ -182,6 +182,11 @@ public final class MainActivity extends ComponentActivity {
         if (n == 1) playlists.refresh();
         syncBack();
     }
+    /** Opens Discover and searches for more songs by a library artist or from an album. */
+    void discover(String q) {
+        discover.search(q);
+        show(2);
+    }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("tab", tab);
