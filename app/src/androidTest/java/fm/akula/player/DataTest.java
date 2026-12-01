@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 import android.content.Context;
 import android.database.sqlite.SQLiteConstraintException;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class DataTest {
     @Test public void embeddedRuntimeSelectsHighestQualityAudioOnlyStream() throws Exception {
@@ -67,14 +69,75 @@ public class DataTest {
         } finally { ctx.deleteDatabase(file); }
     }
     @Test public void discoveryUsesReturnedThumbnailsAndCanonicalVideoUrls() throws Exception {
-        String item = "{\"id\":{\"videoId\":\"abc12345_-X\"},\"snippet\":{\"title\":\"A &amp; B\","
-                + "\"channelTitle\":\"Studio\",\"thumbnails\":{\"medium\":{\"url\":\"%s\"},"
-                + "\"default\":{\"url\":\"https://i.ytimg.com/default.jpg\"}}}}";
-        List<YouTube.Video> rows = YouTube.parse("{\"items\":[" + String.format(item, "https://i.ytimg.com/medium.jpg")
-                + "," + String.format(item, "https://i.ytimg.com.other.example/untrusted.jpg") + "]}");
+        String payload = """
+                {
+                  "estimatedResults": "4",
+                  "contents": {
+                    "twoColumnSearchResultsRenderer": {
+                      "primaryContents": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "itemSectionRenderer": {
+                              "contents": [
+                                {"adSlotRenderer": {"videoRenderer": {"videoId": "AdSkip12345", "title": {"simpleText": "Promoted"}}}},
+                                {"videoRenderer": {
+                                  "videoId": "abc12345_-X",
+                                  "title": {"runs": [{"text": "A & B"}]},
+                                  "ownerText": {"runs": [{"text": "Studio"}]},
+                                  "thumbnail": {"thumbnails": [
+                                    {"url": "https://i.ytimg.com/small.jpg", "width": 168},
+                                    {"url": "https://i.ytimg.com/medium.jpg", "width": 360},
+                                    {"url": "https://i.ytimg.com/large.jpg", "width": 720}
+                                  ]}
+                                }},
+                                {"videoRenderer": {
+                                  "videoId": "abc12345_-X",
+                                  "title": {"simpleText": "Duplicate entry"},
+                                  "ownerText": {"simpleText": "Studio"}
+                                }},
+                                {"videoRenderer": {
+                                  "videoId": "def67890_-Y",
+                                  "title": {"simpleText": "Second"},
+                                  "longBylineText": {"runs": [{"text": "Label"}]},
+                                  "thumbnail": {"thumbnails": [
+                                    {"url": "https://i.ytimg.com.other.example/untrusted.jpg", "width": 360},
+                                    {"url": "//i.ytimg.com/default.jpg", "width": 120}
+                                  ]}
+                                }},
+                                {"lockupViewModel": {
+                                  "contentId": "PL123456789",
+                                  "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+                                  "metadata": {"lockupMetadataViewModel": {"title": {"content": "Skip playlist"}}}
+                                }},
+                                {"lockupViewModel": {
+                                  "contentId": "ghi11223_-Z",
+                                  "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                                  "metadata": {"lockupMetadataViewModel": {
+                                    "title": {"content": "Lockup Track"},
+                                    "metadata": {"contentMetadataViewModel": {"metadataRows": [{"metadataParts": [{"text": {"content": "Artist Channel"}}]}]}}
+                                  }},
+                                  "contentImage": {"thumbnailViewModel": {"image": {"sources": [
+                                    {"url": "https://i.ytimg.com.other.example/bad.jpg", "width": 360}
+                                  ]}}}
+                                }}
+                              ]
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }
+                }
+                """;
+        List<YouTube.Video> rows = YouTube.parse(payload);
+        assertEquals(3, rows.size());
         assertEquals("A & B", rows.get(0).title());
+        assertEquals("Studio", rows.get(0).channel());
         assertEquals("https://i.ytimg.com/medium.jpg", rows.get(0).thumbnail());
         assertEquals("https://i.ytimg.com/default.jpg", rows.get(1).thumbnail());
+        assertEquals("Lockup Track", rows.get(2).title());
+        assertEquals("Artist Channel", rows.get(2).channel());
+        assertEquals("https://i.ytimg.com/vi/ghi11223_-Z/mqdefault.jpg", rows.get(2).thumbnail());
         YouTube.Video pasted = YouTube.fromLink("https://youtu.be/abc12345_-X?si=example");
         assertNotNull(pasted);
         assertEquals("https://www.youtube.com/watch?v=abc12345_-X", rows.get(0).url());
@@ -82,6 +145,42 @@ public class DataTest {
         assertNull(YouTube.fromLink("https://youtube.com.example/watch?v=abc12345_-X"));
         assertNull(YouTube.fromLink("https://user@youtube.com/watch?v=abc12345_-X"));
         assertNull(YouTube.fromLink("https://youtube.com/watch?v=invalid"));
-        assertTrue(YouTube.errorMessage(403, "{\"reason\":\"quotaExceeded\"}").contains("quota"));
+        assertTrue(YouTube.errorMessage(429, "").contains("rate-limiting"));
+    }
+    @Test public void discoveryExtractsInitialDataAndFallsBackWhenInnerTubeFails() throws Exception {
+        String data = "{\"contents\":{\"videoRenderer\":{\"videoId\":\"abc12345_-X\","
+                + "\"title\":{\"simpleText\":\"Song {Live} \\\"Cut\\\"\"},\"ownerText\":{\"simpleText\":\"Band\"}}}}";
+        assertEquals(data, YouTube.extractInitialData("<script>var ytInitialData = " + data + ";</script>"));
+        assertEquals(data, YouTube.extractInitialData("<script>window[\"ytInitialData\"]=" + data + ";</script>"));
+        String escaped = data.replace("\\", "\\\\").replace("'", "\\'");
+        assertEquals(data, YouTube.extractInitialData("<script>var ytInitialData = JSON.parse('" + escaped + "');</script>"));
+
+        AtomicInteger fallbackCalls = new AtomicInteger();
+        YouTube primaryOk = new YouTube() {
+            @Override String postInnerTube(String query) { return data; }
+            @Override String fetchResultsPage(String query) { fallbackCalls.incrementAndGet(); return ""; }
+        };
+        assertEquals(1, primaryOk.search("live").size());
+        assertEquals(0, fallbackCalls.get());
+
+        YouTube confirmedEmpty = new YouTube() {
+            @Override String postInnerTube(String query) { return "{\"estimatedResults\":\"0\",\"contents\":{}}"; }
+            @Override String fetchResultsPage(String query) { fallbackCalls.incrementAndGet(); return ""; }
+        };
+        assertTrue(confirmedEmpty.search("zzzzzz").isEmpty());
+        assertEquals(0, fallbackCalls.get());
+
+        YouTube fallbackOnError = new YouTube() {
+            @Override String postInnerTube(String query) throws IOException { throw new IOException("HTTP 400"); }
+            @Override String fetchResultsPage(String query) {
+                fallbackCalls.incrementAndGet();
+                return "<html><script>var ytInitialData = " + data + ";</script></html>";
+            }
+        };
+        List<YouTube.Video> recovered = fallbackOnError.search("live");
+        assertEquals(1, fallbackCalls.get());
+        assertEquals(1, recovered.size());
+        assertEquals("Song {Live} \"Cut\"", recovered.get(0).title());
+        assertEquals("Band", recovered.get(0).channel());
     }
 }

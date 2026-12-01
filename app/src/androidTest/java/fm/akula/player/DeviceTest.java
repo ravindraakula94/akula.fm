@@ -8,7 +8,6 @@ import android.content.ContentValues;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
@@ -353,38 +352,21 @@ public class DeviceTest {
             find(By.text(Pattern.compile("Remove folder", Pattern.CASE_INSENSITIVE))).click();
         } finally { ctx.getContentResolver().delete(download, null, null); }
     }
-    @Test public void keySetupIsVisibleOnceAndReappearsOnlyAfterRemoval() throws Exception {
-        SharedPreferences prefs = ctx.getSharedPreferences("discover", Context.MODE_PRIVATE);
-        Assume.assumeFalse("Never replace a configured API key", prefs.contains("apiKey"));
-        String testKey = "setup-test-" + UUID.randomUUID();
+    @Test public void discoverIsReadyWithoutApiKeySetup() {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             find(By.text("Discover")).click();
-            find(By.text("Set up YouTube search"));
-            find(By.textContains("Enable YouTube Data API v3"));
-            find(By.text("Set up API key")).click();
-            find(By.text("Enable YouTube Data API v3"));
-            find(By.text("Open Google Cloud credentials"));
-            find(By.desc("YouTube API key input")).setText(testKey);
-            find(By.res("android", "button1")).click();
-            await("The dialog did not save the entered key", () -> testKey.equals(prefs.getString("apiKey", "")));
-            find(By.desc("Manage YouTube API key"));
-            activity.recreate();
-            find(By.desc("Manage YouTube API key"));
+            find(By.clazz("android.widget.EditText"));
+            find(By.text(ctx.getString(R.string.discover_ready)));
             assertFalse(device.hasObject(By.text("Set up YouTube search")));
-            find(By.desc("Manage YouTube API key")).click();
-            find(By.res("android", "button3")).click();
-            find(By.text("Set up YouTube search"));
-            assertFalse(prefs.contains("apiKey"));
-        } finally {
-            if (testKey.equals(prefs.getString("apiKey", ""))) prefs.edit().remove("apiKey").commit();
+            assertFalse(device.hasObject(By.desc("Manage YouTube API key")));
+            activity.recreate();
+            find(By.text(ctx.getString(R.string.discover_ready)));
+            assertFalse(device.hasObject(By.text("Set up YouTube search")));
         }
     }
     @Test public void searchResultDownloadsBestAudioFromItsWatchUrlInOneTap() throws Exception {
         Assume.assumeTrue("Opt in to the public thumbnail fixture with authorizedMediaSmoke=true",
                 "true".equals(InstrumentationRegistry.getArguments().getString("authorizedMediaSmoke")));
-        String prefsName = "search-test-" + UUID.randomUUID();
-        SharedPreferences prefs = ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE);
-        prefs.edit().putString("apiKey", "test-key-never-sent").commit();
         String id = "AkulaTest_0";
         String watch = "https://www.youtube.com/watch?v=" + id;
         AtomicInteger apiCalls = new AtomicInteger(), downloads = new AtomicInteger();
@@ -407,21 +389,23 @@ public class DeviceTest {
             try {
                 activity.onActivity(a -> {
                     Ui ui = new Ui(a); LinearLayout container = ui.col();
-                    YouTube api = new YouTube(a) {
-                        @Override String get(Uri endpoint, String key) throws java.io.IOException {
+                    YouTube api = new YouTube() {
+                        @Override String postInnerTube(String query) throws java.io.IOException {
                             apiCalls.incrementAndGet();
-                            if (endpoint.getPath().endsWith("/search") && "piano & drums".equals(endpoint.getQueryParameter("q"))
-                                    && endpoint.getQueryParameter("fields").contains("thumbnails")) {
-                                return "{\"items\":[{\"id\":{\"videoId\":\"" + id + "\"},\"snippet\":{\"title\":\"Fixture result\","
-                                        + "\"channelTitle\":\"Fixture channel\",\"thumbnails\":{\"medium\":{\"url\":"
-                                        + "\"https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg\"}}}},"
-                                        + "{\"id\":{\"videoId\":\"abc12345_-X\"},\"snippet\":{\"title\":\"Another result\","
-                                        + "\"channelTitle\":\"Fixture channel\"}}]}";
+                            if ("piano & drums".equals(query)) {
+                                return "{\"contents\":[{\"videoRenderer\":{\"videoId\":\"" + id + "\","
+                                        + "\"title\":{\"runs\":[{\"text\":\"Fixture result\"}]},"
+                                        + "\"ownerText\":{\"runs\":[{\"text\":\"Fixture channel\"}]},"
+                                        + "\"thumbnail\":{\"thumbnails\":[{\"url\":"
+                                        + "\"https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg\",\"width\":320}]}}},"
+                                        + "{\"videoRenderer\":{\"videoId\":\"abc12345_-X\","
+                                        + "\"title\":{\"simpleText\":\"Another result\"},"
+                                        + "\"ownerText\":{\"simpleText\":\"Fixture channel\"}}}]}";
                             }
-                            throw new java.io.IOException("Download must not fetch a second API response.");
+                            throw new java.io.IOException("Download must not fetch a second search response.");
                         }
                     };
-                    DiscoverPage page = new DiscoverPage(a, ui, api, prefs, (app, work, options) -> {
+                    DiscoverPage page = new DiscoverPage(a, ui, api, (app, work, options) -> {
                         downloads.incrementAndGet();
                         if (!watch.equals(options.get(options.size() - 1)))
                             throw new java.io.IOException("Did not receive the selected video's canonical URL.");
@@ -470,7 +454,6 @@ public class DeviceTest {
                 finally { onMain(() -> { player.release(); return null; }); }
             } finally { activity.onActivity(a -> { if (screen.get() != null) screen.get().close(); }); }
         } finally {
-            ctx.deleteSharedPreferences(prefsName);
             if (saved != null) ctx.getContentResolver().delete(saved, null, null);
             AudioDownload.clean(fixture.toPath());
         }

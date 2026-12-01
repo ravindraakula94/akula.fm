@@ -14,8 +14,7 @@ native payloads against the reviewed build lock before packaging.
 
 The test APK is **akula.fm Preview** (`fm.akula.player.preview`). It
 installs beside the stable player without replacing it or clearing its
-playlists. The two apps have separate settings, so set up the preview's key
-once and use the package name and signing SHA-1 displayed in that app.
+playlists.
 
 ## UI feature checklist
 
@@ -58,10 +57,10 @@ switch inside it. They can be reviewed independently.
 
 ### Library: automatic song info
 
-Automatic identification and online lyrics are **always on**; there is no setup card or settings. While the app is open, Apple receives recording search terms such as song title, artist and film, and LRCLIB receives a confirmed recording's title, artist, album and duration. Audio files, folder paths, playlists and your YouTube key are never sent.
+Automatic identification and online lyrics are **always on**; there is no setup card or settings. While the app is open, Apple receives recording search terms such as song title, artist and film, and LRCLIB receives a confirmed recording's title, artist, album and duration. Audio files, folder paths and playlists are never sent.
 
 - [ ] `AUTO-01` **Automatic recording identification** checks existing and newly added songs against Apple's catalog while the app is open. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs. Manual choices saved by earlier versions are respected.
-- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. Credits count as the same artist when they share a name, because LRCLIB often spells long film-song credits differently. No YouTube key is needed, and found words are saved in the app.
+- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. Credits count as the same artist when they share a name, because LRCLIB often spells long film-song credits differently. Found words are saved in the app.
 
 ### Playlists
 
@@ -100,25 +99,16 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `CARD-06` Prefer original words in Latin letters for non-English recordings; label automatic romanization when used. Reuse saved lyrics locally on later plays.
 - [ ] `CARD-07` Open the sheet on artwork and reset to artwork on a track change. Refreshing an unchanged lyric does not reset its reading position.
 
-### Discover: YouTube key setup
-
-- [ ] `KEY-01` With no saved key, show a one-time setup card with three Google Cloud steps and a reminder that pasting a media link needs no key.
-- [ ] `KEY-02` **Set up API key** opens the key dialog. Submitting a text search without a key also opens it and resumes that search after saving.
-- [ ] `KEY-03` **Enable YouTube Data API v3** and **Open Google Cloud credentials** open the corresponding Google Cloud pages.
-- [ ] `KEY-04` Show the installed app's package name and signing fingerprint for Android key restrictions; **Copy SHA-1** copies the public fingerprint.
-- [ ] `KEY-05` Enter a key in a masked field, validate it, and **Save** it on this device. A saved key hides the onboarding card and survives updates.
-- [ ] `KEY-06` **Manage YouTube API key** in the Discover header lets the user replace or **Remove key**; removal brings onboarding back.
-
 ### Discover: search and downloads
 
-- [ ] `DISC-01` Type a music-video search and submit it with **Search** or the keyboard search action.
+- [ ] `DISC-01` Type a YouTube search and submit it with **Search** or the keyboard search action, with no API key setup.
 - [ ] `DISC-02` Show searching status, result counts, no-result messages and search errors; flag empty input or invalid links in the field.
 - [ ] `DISC-03` Show each result's wide thumbnail, video title and channel; use a placeholder when the image is unavailable.
 - [ ] `DISC-04` Tap anywhere on a result to see two actions: **Open YouTube** and **Download**. Neither is a standalone button on the result row.
 - [ ] `DISC-05` **Open YouTube** hands the selected video to a compatible app or browser.
 - [ ] `DISC-06` **Download** saves the best available audio inside the app, extracting it from video when needed. No format picker, second confirmation or separate downloader app is required for a YouTube result.
-- [ ] `DISC-07` Paste a single YouTube video link without an API key to get the same **Open YouTube / Download** choices.
-- [ ] `DISC-08` Paste a direct HTTPS media-file link without a key. Unlike a YouTube result, it shows **Save audio?** with the source host, destination and **Save audio / Cancel**.
+- [ ] `DISC-07` Paste a single YouTube video link to get the same **Open YouTube / Download** choices.
+- [ ] `DISC-08` Paste a direct HTTPS media-file link. Unlike a YouTube result, it shows **Save audio?** with the source host, destination and **Save audio / Cancel**.
 - [ ] `DISC-09` Show download/extraction status, cancellation or failure, and a message if another download is already running.
 - [ ] `DISC-10` On success, show the saved filename and `Music/akula.fm` destination, then refresh Library so the song can be played.
 
@@ -142,7 +132,7 @@ during playback. Older files with no artwork use the illustrated sleeve.
 Library and Playlists use numbered song rows with right-aligned durations.
 The segmented Library filter switches between songs, artists, and albums;
 the folder and refresh symbols keep the same actions as before.
-Discover presents its one-time setup in three steps. Results pair wide
+Discover searches YouTube directly without an API key. Results pair wide
 thumbnails with the title and channel; tap a row for **Open YouTube** or
 **Download**. Pasting a video link still works without a search key.
 
@@ -187,19 +177,12 @@ installed build.
 
 ### Discover
 
-On first use, select **Set up API key**. For the app's Google Cloud project,
-enable **YouTube Data API v3**, then open **APIs & Services → Credentials**
-and create an API key. Restrict it to **YouTube Data API v3** and **Android
-apps**, using the package name and SHA-1 shown for your installed build.
-Paste and save the key once. It stays on this device; existing keys
-survive updates. Use Discover's settings menu to replace or remove it.
-
-Search for music videos. Each result shows its thumbnail, title, and channel.
-Tap a result, then **Download**. The app sends that video's watch URL directly
-to the embedded downloader and saves its best accessible audio in
-`Music/akula.fm`. It does not inspect the description for a file link.
+Search YouTube directly without an API key. Each result shows its thumbnail,
+title, and channel. Tap a result, then **Download**. The app sends that video's
+watch URL directly to the embedded downloader and saves its best accessible
+audio in `Music/akula.fm`. It does not inspect the description for a file link.
 **Open YouTube** is the other result action. Pasting a single YouTube video
-link works the same way, even without a search API key.
+link works the same way.
 
 Download prefers the highest-ranked available audio-only stream (bitrate,
 then sample rate); if none is available it extracts the audio from a combined
@@ -211,7 +194,7 @@ automated requests, or offer no accessible audio. The app reports the error;
 it does not use account cookies or unlock restricted content.
 
 You can also paste a direct HTTPS media link you have permission to download
-and tap **Search**; this works without an API key. The local yt-dlp/FFmpeg
+and tap **Search**. The local yt-dlp/FFmpeg
 runtime extracts audio when needed and preserves the codec when possible.
 Tracks appear in `Music/akula.fm` and in Library. Keep the activity open
 until saving finishes.

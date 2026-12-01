@@ -1,13 +1,8 @@
 <resources>
     <string name="app_name" translatable="false">akula.fm</string>
     <string name="group_back">&#x2039;  %1$s</string>
-    <string name="discover_setup_project">Choose a project in Google Cloud.</string>
-    <string name="discover_setup_enable">Enable YouTube Data API v3.</string>
-    <string name="discover_setup_key">In Credentials, create a restricted API key. Paste it here once.</string>
-    <string name="discover_setup_steps">1. Select your app’s project in Google Cloud.\n2. Enable YouTube Data API v3 and create a restricted API key under APIs &amp; Services → Credentials.\n3. Paste the key here once to search.</string>
     <string name="discover_searching">Searching YouTube…</string>
-    <string name="discover_ready">Search music videos. Tap a result to open YouTube or download its best available audio.</string>
-    <string name="discover_direct_hint">Paste a YouTube video or a direct media link without a search key. Only download media you have permission to save.</string>
+    <string name="discover_ready">Search YouTube or paste a video or media link. Tap a result to open YouTube or download its best available audio.</string>
     <string name="discover_downloading">Downloading and extracting audio…</string>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
