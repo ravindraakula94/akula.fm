@@ -7,9 +7,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.util.LruCache;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -98,7 +100,7 @@ final class VideoResults extends BaseAdapter {
     @Override public View getView(int index, View recycled, ViewGroup parent) {
         Row row = recycled == null ? new Row(ui) : (Row) recycled;
         YouTube.Video video = getItem(index);
-        row.bind(video.title(), video.channel(), cached(video));
+        row.bind(video.title(), video.channel(), video.length(), video.views(), cached(video));
         return row;
     }
     void close() {
@@ -108,7 +110,7 @@ final class VideoResults extends BaseAdapter {
     }
     static final class Row extends LinearLayout {
         final ImageView image;
-        final TextView title, channel;
+        final TextView title, channel, views, length;
         private final Glyph placeholder;
         Row(Ui ui) {
             super(ui.ctx);
@@ -119,7 +121,16 @@ final class VideoResults extends BaseAdapter {
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             placeholder = new Glyph(ui.dp(23), Glyph.Mark.PLAY, Ui.SOFT);
             int width = Math.min(140, Math.max(88, ui.ctx.getResources().getConfiguration().screenWidthDp / 3));
-            addView(image, ui.dp(width), ui.dp(width * 9 / 16));
+            FrameLayout frame = new FrameLayout(ui.ctx);
+            frame.addView(image, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+            length = ui.text("", 11, Ui.INK);
+            length.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            length.setBackground(ui.shape(0xd9101718, 6));
+            length.setPadding(ui.dp(5), ui.dp(1), ui.dp(5), ui.dp(1));
+            FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM | Gravity.END);
+            corner.setMargins(0, 0, ui.dp(5), ui.dp(5));
+            frame.addView(length, corner);
+            addView(frame, ui.dp(width), ui.dp(width * 9 / 16));
             LinearLayout text = ui.col();
             ui.pad(text, 12, 0);
             title = ui.text("", 17, Ui.INK);
@@ -128,14 +139,19 @@ final class VideoResults extends BaseAdapter {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             channel = ui.text("", 13, Ui.SOFT);
             ui.singleLine(channel);
+            views = ui.text("", 13, Ui.SOFT);
+            ui.singleLine(views);
             text.addView(title);
             ui.gap(text, 3);
             text.addView(channel);
+            text.addView(views);
             ui.grow(this, text);
             addView(ui.marker(Glyph.Mark.FORWARD, 15, Ui.SOFT), ui.dp(20), ui.dp(32));
         }
-        void bind(String name, String by, Bitmap bitmap) {
+        void bind(String name, String by, String time, String seen, Bitmap bitmap) {
             title.setText(name); channel.setText(by);
+            length.setText(time); length.setVisibility(time.isEmpty() ? GONE : VISIBLE);
+            views.setText(seen); views.setVisibility(seen.isEmpty() ? GONE : VISIBLE);
             image.setScaleType(bitmap == null ? ImageView.ScaleType.CENTER : ImageView.ScaleType.CENTER_CROP);
             if (bitmap == null) image.setImageDrawable(placeholder); else image.setImageBitmap(bitmap);
         }

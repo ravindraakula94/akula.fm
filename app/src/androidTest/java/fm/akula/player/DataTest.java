@@ -80,6 +80,8 @@ public class DataTest {
                                   "videoId": "abc12345_-X",
                                   "title": {"runs": [{"text": "A & B"}]},
                                   "ownerText": {"runs": [{"text": "Studio"}]},
+                                  "lengthText": {"simpleText": "3:45"},
+                                  "shortViewCountText": {"simpleText": "1.2M views"},
                                   "thumbnail": {"thumbnails": [
                                     {"url": "https://i.ytimg.com/small.jpg", "width": 168},
                                     {"url": "https://i.ytimg.com/medium.jpg", "width": 360},
@@ -95,6 +97,8 @@ public class DataTest {
                                   "videoId": "def67890_-Y",
                                   "title": {"simpleText": "Second"},
                                   "longBylineText": {"runs": [{"text": "Label"}]},
+                                  "lengthText": {"simpleText": "LIVE"},
+                                  "viewCountText": {"runs": [{"text": "812"}, {"text": " watching"}]},
                                   "thumbnail": {"thumbnails": [
                                     {"url": "https://i.ytimg.com.other.example/untrusted.jpg", "width": 360},
                                     {"url": "//i.ytimg.com/default.jpg", "width": 120}
@@ -110,11 +114,18 @@ public class DataTest {
                                   "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
                                   "metadata": {"lockupMetadataViewModel": {
                                     "title": {"content": "Lockup Track"},
-                                    "metadata": {"contentMetadataViewModel": {"metadataRows": [{"metadataParts": [{"text": {"content": "Artist Channel"}}]}]}}
+                                    "metadata": {"contentMetadataViewModel": {"metadataRows": [
+                                      {"metadataParts": [{"text": {"content": "Artist Channel"}}]},
+                                      {"metadataParts": [{"text": {"content": "4.1M views"}}, {"text": {"content": "2 years ago"}}]}
+                                    ]}}
                                   }},
-                                  "contentImage": {"thumbnailViewModel": {"image": {"sources": [
-                                    {"url": "https://i.ytimg.com.other.example/bad.jpg", "width": 360}
-                                  ]}}}
+                                  "contentImage": {"thumbnailViewModel": {
+                                    "image": {"sources": [{"url": "https://i.ytimg.com.other.example/bad.jpg", "width": 360}]},
+                                    "overlays": [{"thumbnailOverlayBadgeViewModel": {"thumbnailBadges": [
+                                      {"thumbnailBadgeViewModel": {"text": "4K"}},
+                                      {"thumbnailBadgeViewModel": {"text": "12:03"}}
+                                    ]}}]
+                                  }}
                                 }}
                               ]
                             }
@@ -134,6 +145,12 @@ public class DataTest {
         assertEquals("Lockup Track", rows.get(2).title());
         assertEquals("Artist Channel", rows.get(2).channel());
         assertEquals("https://i.ytimg.com/vi/ghi11223_-Z/mqdefault.jpg", rows.get(2).thumbnail());
+        assertEquals("3:45", rows.get(0).length());
+        assertEquals("1.2M views", rows.get(0).views());
+        assertEquals("", rows.get(1).length());
+        assertEquals("812 watching", rows.get(1).views());
+        assertEquals("12:03", rows.get(2).length());
+        assertEquals("4.1M views", rows.get(2).views());
         assertEquals("https://www.youtube.com/watch?v=abc12345_-X", rows.get(0).url());
         assertTrue(YouTube.errorMessage(429, "").contains("rate-limiting"));
     }

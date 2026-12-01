@@ -32,7 +32,10 @@ class YouTube {
     private static final Set<String> VIDEO_RENDERERS = Set.of(
             "videoRenderer", "compactVideoRenderer", "gridVideoRenderer", "playlistVideoRenderer");
 
-    record Video(String id, String title, String channel, String thumbnail) {
+    private static final String LENGTH = "\\d{1,2}(:\\d{2}){1,2}";
+
+    record Video(String id, String title, String channel, String thumbnail, String length, String views) {
+        Video(String id, String title, String channel, String thumbnail) { this(id, title, channel, thumbnail, "", ""); }
         String url() { return "https://www.youtube.com/watch?v=" + id; }
     }
 
@@ -313,8 +316,10 @@ class YouTube {
         if (channel.isEmpty()) channel = "YouTube";
         JSONObject thumb = renderer.optJSONObject("thumbnail");
         String thumbnail = bestThumbnail(thumb == null ? null : thumb.optJSONArray("thumbnails"), id);
+        String length = textOf(renderer.opt("lengthText"));
+        String views = firstText(renderer, "shortViewCountText", "viewCountText");
         seen.add(id);
-        return new Video(id, title, channel, thumbnail);
+        return new Video(id, title, channel, thumbnail, length.matches(LENGTH) ? length : "", views);
     }
 
     private static Video fromLockup(JSONObject lockup, Set<String> seen) {
@@ -331,14 +336,48 @@ class YouTube {
         if (channel.isEmpty()) channel = "YouTube";
         JSONArray sources = null;
         JSONObject contentImage = lockup.optJSONObject("contentImage");
-        if (contentImage != null) {
-            JSONObject thumbVm = contentImage.optJSONObject("thumbnailViewModel");
-            JSONObject image = thumbVm == null ? null : thumbVm.optJSONObject("image");
+        JSONObject thumbVm = contentImage == null ? null : contentImage.optJSONObject("thumbnailViewModel");
+        if (thumbVm != null) {
+            JSONObject image = thumbVm.optJSONObject("image");
             sources = image == null ? null : image.optJSONArray("sources");
         }
         String thumbnail = bestThumbnail(sources, id);
         seen.add(id);
-        return new Video(id, title, channel, thumbnail);
+        return new Video(id, title, channel, thumbnail, badgeLength(thumbVm), lockupViews(lockupMeta));
+    }
+
+    private static String badgeLength(Object node) {
+        if (node instanceof JSONObject obj) {
+            JSONObject badge = obj.optJSONObject("thumbnailBadgeViewModel");
+            String text = badge == null ? "" : badge.optString("text", "").trim();
+            if (text.matches(LENGTH)) return text;
+            for (Iterator<String> keys = obj.keys(); keys.hasNext(); ) {
+                String found = badgeLength(obj.opt(keys.next()));
+                if (!found.isEmpty()) return found;
+            }
+        } else if (node instanceof JSONArray items) {
+            for (int i = 0; i < items.length(); i++) {
+                String found = badgeLength(items.opt(i));
+                if (!found.isEmpty()) return found;
+            }
+        }
+        return "";
+    }
+
+    private static String lockupViews(JSONObject lockupMeta) {
+        JSONObject meta = lockupMeta.optJSONObject("metadata");
+        JSONObject contentMeta = meta == null ? null : meta.optJSONObject("contentMetadataViewModel");
+        JSONArray rows = contentMeta == null ? null : contentMeta.optJSONArray("metadataRows");
+        for (int i = 1; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            JSONArray parts = row == null ? null : row.optJSONArray("metadataParts");
+            for (int j = 0; parts != null && j < parts.length(); j++) {
+                JSONObject part = parts.optJSONObject(j);
+                String text = part == null ? "" : textOf(part.opt("text"));
+                if (text.matches("(?i).*\\b(views?|watching)\\b.*")) return text;
+            }
+        }
+        return "";
     }
 
     private static String lockupChannel(JSONObject lockupMeta) {
