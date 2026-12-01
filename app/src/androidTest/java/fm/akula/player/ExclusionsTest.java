@@ -87,6 +87,45 @@ public class ExclusionsTest {
         assertEquals("Internal storage", Exclusions.label("primary:"));
     }
 
+    @Test public void checkedFoldersCoverTheirSubfoldersAndOnlyTheTopmostAreSaved() {
+        assertTrue(Exclusions.covers("primary:Music", "primary:Music/akula.fm/2024/"));
+        assertTrue(Exclusions.covers("primary:Music/", "primary:Music"));
+        assertFalse(Exclusions.covers("primary:Music/akula.fm/", "primary:Music/"));
+        assertFalse(Exclusions.covers("primary:Music/Rec/", "primary:Music/Records/"));
+        assertFalse(Exclusions.covers("primary:Music/Rec", "primary:Music/Rec.mp3/"));
+        assertTrue(Exclusions.covers("PRIMARY:music/rec", "primary:Music/Rec/Old/"));
+        assertTrue(Exclusions.covers("primary:", "primary:Music/"));
+        assertTrue(Exclusions.covers("primary:", "primary:"));
+        assertFalse(Exclusions.covers("primary:", "1a2b-3c4d:Music/"));
+        assertFalse(Exclusions.covers("primary:Music/", "primary:"));
+        assertFalse(Exclusions.covers("", "primary:Music/"));
+
+        assertEquals(Arrays.asList("primary:Music/Rec/", "primary:Music/Records/"), Exclusions.topmost(Arrays.asList(
+                "primary:Music/Rec/2024", "primary:Music/Rec", "primary:Music/Records/", "primary:Music/Records/Live/")));
+        assertEquals(Collections.singletonList("primary:Music/"), Exclusions.topmost(Arrays.asList(
+                "primary:Music/", "PRIMARY:music/AKULA.fm/", "primary:MUSIC")));
+        assertEquals(Arrays.asList("primary:", "1a2b-3c4d:Music/"), Exclusions.topmost(Arrays.asList(
+                "primary:Music/", "primary:", "1a2b-3c4d:Music/", "primary:Download/Seal/", "")));
+
+        List<String> listed = Arrays.asList("primary:Music/", "primary:Music/akula.fm/", "primary:Music/akula.fm/2024/",
+                "primary:Music/Records/", "primary:Musical/");
+        boolean[] checked = new boolean[listed.size()];
+        assertEquals(-1, Exclusions.check(listed, checked, 1, true));
+        assertArrayEquals(new boolean[]{false, true, true, false, false}, checked);
+        assertEquals(-1, Exclusions.check(listed, checked, 0, true));
+        assertArrayEquals(new boolean[]{true, true, true, true, false}, checked);
+        checked[2] = false; // The dialog's list unticks a row before its listener runs.
+        assertEquals(0, Exclusions.check(listed, checked, 2, false));
+        assertArrayEquals(new boolean[]{true, true, true, true, false}, checked);
+        checked[0] = false;
+        assertEquals(-1, Exclusions.check(listed, checked, 0, false));
+        assertArrayEquals(new boolean[listed.size()], checked);
+        assertEquals(-1, Exclusions.check(listed, checked, 2, true));
+        checked[2] = false;
+        assertEquals(-1, Exclusions.check(listed, checked, 2, false));
+        assertArrayEquals(new boolean[listed.size()], checked);
+    }
+
     @Test public void savedRulesFilterSongsAndAliasesLikeRemovedRecordings() {
         String name = "exclusions_test_" + UUID.randomUUID(), hiddenName = "hidden_tracks_test_" + UUID.randomUUID();
         Uri voice = Uri.parse("content://media/external_primary/audio/media/601");
@@ -113,7 +152,7 @@ public class ExclusionsTest {
             assertSame(raw, store.filter(raw));
             assertEquals(0, store.excluded());
             assertTrue(store.setFolders(Arrays.asList("primary:Music/Rec", "primary:Old/Gone/", "PRIMARY:music/rec/")));
-            assertFalse(store.setFolders(Arrays.asList("primary:Old/Gone", "primary:Music/Rec/")));
+            assertFalse(store.setFolders(Arrays.asList("primary:Old/Gone", "primary:Music/Rec/2024/", "primary:Music/Rec/")));
             assertTrue(store.addPattern("  *.AMR "));
             assertFalse(store.addPattern("*.amr"));
             assertFalse(store.addPattern("   "));
@@ -194,7 +233,7 @@ public class ExclusionsTest {
 
             List<Exclusions.Folder> choices = store.choices(raw);
             assertTrue(choices.contains(new Exclusions.Folder("primary:" + folder, "Download/AkulaTest/" + id, 1, true)));
-            assertTrue(choices.contains(new Exclusions.Folder("primary:" + folder + "Sub/", folder + "Sub", 1, false)));
+            assertTrue(choices.contains(new Exclusions.Folder("primary:" + folder + "Sub/", folder + "Sub", 1, true)));
             assertTrue(choices.contains(new Exclusions.Folder("primary:" + sibling, "Download/AkulaTest/" + id + "x", 2, false)));
         } finally {
             for (Uri uri : files) ctx.getContentResolver().delete(uri, null, null);
@@ -208,28 +247,37 @@ public class ExclusionsTest {
         clearSettings();
         String title = "AkulaExFolder" + UUID.randomUUID().toString().substring(0, 8);
         String folder = "Download/AkulaTest/" + title + "/";
-        BySelector row = By.desc("More options for " + title);
-        BySelector choice = By.text("Download/AkulaTest/" + title + "  \u00b7  1 song");
-        Uri song = publishWave(folder, title);
-        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
-            find(By.clazz("android.widget.EditText")).setText(title);
-            find(row);
-            find(By.desc("Folders")).click();
-            scrollTo(FOLDERS_DIALOG, By.text("Excluded folders")).click();
-            scrollTo(CHOICES, choice).click();
-            find(By.res("android", "button1")).click();
-            await("Song in the excluded folder still appears in Library", () -> !device.hasObject(row));
-            assertEquals(Collections.singletonList("primary:" + folder), new Exclusions(ctx).folders());
-            find(By.desc("Folders")).click();
-            scrollTo(FOLDERS_DIALOG, By.text("Excluded folders (1)")).click();
-            UiObject2 excluded = scrollTo(CHOICES, choice);
-            assertTrue(excluded.isChecked());
-            excluded.click();
-            find(By.res("android", "button1")).click();
-            find(row);
-            assertTrue(new Exclusions(ctx).folders().isEmpty());
+        BySelector row = By.desc("More options for " + title), subRow = By.desc("More options for " + title + "Sub");
+        String choice = "Download/AkulaTest/" + title + "  \u00b7  1 song", subChoice = folder + "Sub  \u00b7  1 song";
+        List<Uri> files = new ArrayList<>();
+        try {
+            files.add(publishWave(folder, title));
+            files.add(publishWave(folder + "Sub/", title + "Sub"));
+            try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+                find(By.clazz("android.widget.EditText")).setText(title);
+                find(row);
+                find(subRow);
+                find(By.desc("Folders")).click();
+                scrollTo(FOLDERS_DIALOG, By.text("Excluded folders")).click();
+                scrollTo(CHOICES, By.text(choice)).click();
+                scrollTo(CHOICES, By.text(subChoice).checked(true)).click();
+                device.waitForIdle();
+                assertTrue("Subfolder unchecked while its folder is checked", device.hasObject(By.text(subChoice).checked(true)));
+                find(By.res("android", "button1")).click();
+                await("Songs in the excluded folder still appear in Library", () -> !device.hasObject(row) && !device.hasObject(subRow));
+                assertEquals(Collections.singletonList("primary:" + folder), new Exclusions(ctx).folders());
+                find(By.desc("Folders")).click();
+                scrollTo(FOLDERS_DIALOG, By.text("Excluded folders (1)")).click();
+                scrollTo(CHOICES, By.text(subChoice).checked(true));
+                scrollTo(CHOICES, By.text(choice).checked(true)).click();
+                scrollTo(CHOICES, By.text(subChoice).checked(false));
+                find(By.res("android", "button1")).click();
+                find(row);
+                find(subRow);
+                assertTrue(new Exclusions(ctx).folders().isEmpty());
+            }
         } finally {
-            ctx.getContentResolver().delete(song, null, null);
+            for (Uri uri : files) ctx.getContentResolver().delete(uri, null, null);
             clearSettings();
         }
     }
@@ -279,12 +327,13 @@ public class ExclusionsTest {
         assertNotNull("Not visible: " + selector, object);
         return object;
     }
-    /** The pills sit low in the scrolling Folders dialog and the folder list is sorted by name, so scroll until visible. */
+    /** The pills sit low in the scrolling Folders dialog and folder rows may sit above or below the view, so scroll both ways. */
     private UiObject2 scrollTo(BySelector container, BySelector selector) {
         UiObject2 found = device.wait(Until.findObject(selector), 5000);
         UiObject2 list = found != null ? null : device.findObject(container);
-        for (boolean more = true; found == null && list != null && more; found = device.findObject(selector))
-            more = list.scroll(Direction.DOWN, 0.8f);
+        for (Direction way : new Direction[]{Direction.DOWN, Direction.UP})
+            for (boolean more = true; found == null && list != null && more; found = device.findObject(selector))
+                more = list.scroll(way, 0.8f);
         assertNotNull("Not visible: " + selector, found);
         return found;
     }

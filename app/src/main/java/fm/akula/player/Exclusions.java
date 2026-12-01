@@ -68,6 +68,45 @@ final class Exclusions {
         return value.isEmpty() || root || value.endsWith("/") ? value : value + "/";
     }
 
+    /** Whether an entry covers a folder, itself included, by the same prefix rule as matching. */
+    static boolean covers(String entry, String folder) {
+        String outer = fold(folderEntry(entry));
+        return !outer.isEmpty() && fold(folderEntry(folder)).startsWith(outer);
+    }
+
+    /** The folders as entries, without duplicates or any folder that another one covers, in their first order. */
+    static List<String> topmost(Collection<String> folders) {
+        Map<String,String> entries = new LinkedHashMap<>();
+        for (String folder : folders) {
+            String entry = folderEntry(folder);
+            if (!entry.isEmpty()) entries.putIfAbsent(fold(entry), entry);
+        }
+        List<String> out = new ArrayList<>(entries.size());
+        entries.forEach((key, entry) -> {
+            boolean inner = false;
+            for (String outer : entries.keySet()) inner |= !outer.equals(key) && key.startsWith(outer);
+            if (!inner) out.add(entry);
+        });
+        return out;
+    }
+
+    /**
+     * Checks or unchecks folders[i] together with every listed folder it covers. A folder can't be unchecked while a
+     * folder above it is checked: it stays checked and the index of the outermost such folder comes back, otherwise -1.
+     */
+    static int check(List<String> folders, boolean[] checked, int i, boolean on) {
+        String folder = folders.get(i);
+        int above = -1;
+        if (!on) for (int j = 0; j < folders.size(); j++) {
+            String outer = folders.get(j);
+            if (checked[j] && covers(outer, folder) && !covers(folder, outer) && (above < 0 || covers(outer, folders.get(above))))
+                above = j;
+        }
+        if (above >= 0) checked[i] = true;
+        else for (int j = 0; j < folders.size(); j++) if (covers(folder, folders.get(j))) checked[j] = on;
+        return above;
+    }
+
     static String label(String folder) {
         String value = folder.regionMatches(true, 0, "primary:", 0, 8) ? folder.substring(8) : folder;
         if (value.endsWith("/")) value = value.substring(0, value.length() - 1);
@@ -130,17 +169,14 @@ final class Exclusions {
     synchronized List<String> patterns() { return read(PATTERNS); }
     synchronized Rules rules() { return rules(folders(), patterns()); }
 
-    /** Replaces the excluded folders and reports whether that changed anything. */
+    /** Saves only the topmost of the folders, since each covers its subfolders, and reports whether that changed anything. */
     synchronized boolean setFolders(Collection<String> folders) {
-        Map<String,String> next = new LinkedHashMap<>();
-        for (String folder : folders) {
-            String entry = folderEntry(folder);
-            if (!entry.isEmpty()) next.putIfAbsent(fold(entry), entry);
-        }
-        Set<String> before = new HashSet<>();
+        List<String> next = topmost(folders);
+        Set<String> before = new HashSet<>(), after = new HashSet<>();
         for (String folder : folders()) before.add(fold(folderEntry(folder)));
-        if (before.equals(next.keySet())) return false;
-        write(FOLDERS, new ArrayList<>(next.values()));
+        for (String folder : next) after.add(fold(folder));
+        if (before.equals(after)) return false;
+        write(FOLDERS, next);
         return true;
     }
 
@@ -188,7 +224,8 @@ final class Exclusions {
         return new Library.Scan(tracks, byUri, raw.warning(), credits);
     }
 
-    /** Folders holding songs in the scan, with counts, plus saved folders that are empty now. */
+    /** Folders holding songs in the scan, with counts, plus saved folders that are empty now. Saved folders and their
+     *  subfolders count as excluded. */
     List<Folder> choices(Library.Scan raw) {
         Map<String,String> paths = new HashMap<>();
         Map<String,Integer> songs = new HashMap<>();
@@ -199,14 +236,14 @@ final class Exclusions {
             paths.putIfAbsent(key, folder);
             songs.merge(key, 1, Integer::sum);
         }
-        Set<String> saved = new HashSet<>();
-        for (String folder : folders()) {
-            String key = fold(folder);
-            saved.add(key);
-            paths.putIfAbsent(key, folder);
-        }
+        List<String> saved = folders();
+        for (String folder : saved) paths.putIfAbsent(fold(folder), folder);
         List<Folder> out = new ArrayList<>(paths.size());
-        paths.forEach((key, folder) -> out.add(new Folder(folder, label(folder), songs.getOrDefault(key, 0), saved.contains(key))));
+        paths.forEach((key, folder) -> {
+            boolean excluded = false;
+            for (String entry : saved) excluded |= covers(entry, folder);
+            out.add(new Folder(folder, label(folder), songs.getOrDefault(key, 0), excluded));
+        });
         out.sort(Comparator.comparing(Folder::label, String.CASE_INSENSITIVE_ORDER).thenComparing(Folder::path));
         return out;
     }
