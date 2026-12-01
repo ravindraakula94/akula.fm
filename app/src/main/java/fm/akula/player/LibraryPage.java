@@ -157,7 +157,8 @@ final class LibraryPage {
         back.setContentDescription("Back to " + (mode == 1 ? "artists" : "albums"));
         findMore.setVisibility(selected == null ? View.GONE : View.VISIBLE);
         if (selected != null) findMore.setContentDescription("Find more " + (mode == 1 ? "by " : "from ") + selected.name() + " in Discover");
-        boolean welcoming = !app.canReadAudio() && scan.tracks().isEmpty() && scan.warning().isEmpty() && app.hiddenCount() == 0;
+        boolean welcoming = !app.canReadAudio() && scan.tracks().isEmpty() && scan.warning().isEmpty() && app.hiddenCount() == 0
+                && app.excludedCount() == 0;
         welcome.setVisibility(welcoming ? View.VISIBLE : View.GONE);
         list.setVisibility(welcoming ? View.GONE : View.VISIBLE);
         info.setVisibility(welcoming ? View.GONE : View.VISIBLE);
@@ -187,8 +188,9 @@ final class LibraryPage {
         String label;
         if (scanning) label = "Reading local audio...";
         else if (!scan.warning().isEmpty()) label = scan.warning();
-        else if (scan.tracks().isEmpty()) label = app.hiddenCount() > 0
-                ? "All tracks are hidden. Open Folders to view removed recordings."
+        else if (scan.tracks().isEmpty()) label = app.excludedCount() > 0
+                ? (app.hiddenCount() > 0 ? "All songs are excluded or removed." : "All songs are excluded.") + " Open Folders to change this."
+                : app.hiddenCount() > 0 ? "All tracks are hidden. Open Folders to view removed recordings."
                 : app.canReadAudio() ? "No audio yet. Add music to Music or Downloads, or choose a folder."
                 : "Allow audio access or choose a music folder to get started.";
         else if (grouped && rows.isEmpty() && q.isEmpty()) label = "Only confirmed recordings appear here. Unmatched tracks stay in Songs.";
