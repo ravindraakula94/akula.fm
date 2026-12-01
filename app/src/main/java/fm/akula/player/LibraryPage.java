@@ -136,7 +136,7 @@ final class LibraryPage {
         back.setVisibility(group.isEmpty() ? View.GONE : View.VISIBLE);
         back.setText(app.getString(R.string.group_back, selected != null ? selected.name() : mode == 1 ? "Artists" : "Albums"));
         back.setContentDescription("Back to " + (mode == 1 ? "artists" : "albums"));
-        boolean welcoming = !app.canReadAudio() && scan.tracks().isEmpty() && scan.warning().isEmpty();
+        boolean welcoming = !app.canReadAudio() && scan.tracks().isEmpty() && scan.warning().isEmpty() && app.hiddenCount() == 0;
         welcome.setVisibility(welcoming ? View.VISIBLE : View.GONE);
         list.setVisibility(welcoming ? View.GONE : View.VISIBLE);
         info.setVisibility(welcoming ? View.GONE : View.VISIBLE);
@@ -160,13 +160,15 @@ final class LibraryPage {
                 String artist = Library.credit(t.artist()), album = Library.albumName(t.album());
                 String detail = (artist.isEmpty() ? "Artist not tagged" : artist) + (album.isEmpty() ? "" : "  \u00b7  " + album);
                 rows.add(new Ui.Row(t.title(), detail, t.duration() > 0 ? Track.time(t.duration()) : "", null,
-                        () -> app.player.play(queue, t), () -> app.playlists.addTrack(t)));
+                        () -> app.player.play(queue, t), () -> app.playlists.trackOptions(t, () -> app.hideTrack(t))));
             }
         }
         String label;
         if (scanning) label = "Reading local audio...";
         else if (!scan.warning().isEmpty()) label = scan.warning();
-        else if (scan.tracks().isEmpty()) label = app.canReadAudio() ? "No audio yet. Add music to Music or Downloads, or choose a folder."
+        else if (scan.tracks().isEmpty()) label = app.hiddenCount() > 0
+                ? "All tracks are hidden. Open Folders to view removed recordings."
+                : app.canReadAudio() ? "No audio yet. Add music to Music or Downloads, or choose a folder."
                 : "Allow audio access or choose a music folder to get started.";
         else if (grouped && rows.isEmpty() && q.isEmpty()) label = "Only confirmed recordings appear here. Unmatched tracks stay in Songs.";
         else if (rows.isEmpty()) label = "No matches. Try another name or clear the filter.";

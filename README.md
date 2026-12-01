@@ -43,6 +43,7 @@ switch inside it. They can be reviewed independently.
 - [ ] `SRC-05` **Remove folder** stops using the extra folder without deleting its audio files.
 - [ ] `SRC-06` **Refresh** rescans the library on demand.
 - [ ] `SRC-07` Update the list on return to the app and as media changes while it is open. A song found through both the folder and Android's index appears only once.
+- [ ] `SRC-08` **Removed recordings** in **Music folders** lists audio files hidden from the library and lets you add individual recordings or all of them back.
 
 ### Library: browsing and playback
 
@@ -54,6 +55,7 @@ switch inside it. They can be reviewed independently.
 - [ ] `LIB-06` **Albums** groups confirmed songs by release, including film soundtracks and compilations. Rows show the album credit and track count.
 - [ ] `LIB-07` Return from an artist or album to its list with the in-page back button or Android Back.
 - [ ] `LIB-08` Show track/artist/album counts, scanning status, permission or lookup warnings, and distinct empty, unconfirmed and no-match messages.
+- [ ] `LIB-09` From a song's **More options**, choose **Remove from library** to hide unwanted recordings from Songs, Artists, Albums and automatic lookups without deleting the audio file.
 
 ### Library: automatic song info
 

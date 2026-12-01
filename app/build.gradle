@@ -39,7 +39,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix '.preview'
-            versionNameSuffix '-preview.7'
+            versionNameSuffix '-preview.8'
         }
     }
     compileOptions {

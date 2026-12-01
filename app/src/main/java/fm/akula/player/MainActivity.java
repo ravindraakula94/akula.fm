@@ -18,10 +18,13 @@ import android.os.OperationCanceledException;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.ComponentActivity;
@@ -69,6 +72,7 @@ public final class MainActivity extends ComponentActivity {
     PlaylistsPage playlists;
     private LibraryPage library;
     private DiscoverPage discover;
+    private HiddenTracks hidden;
     private TrackCredits credits;
     private AutoLibrary autoLibrary;
     private Library.Scan lastRawScan;
@@ -89,6 +93,7 @@ public final class MainActivity extends ComponentActivity {
         getOnBackPressedDispatcher().addCallback(this, backCallback);
         prefs = getSharedPreferences("library", MODE_PRIVATE);
         ui = new Ui(this);
+        hidden = new HiddenTracks(this);
         credits = new TrackCredits(this);
         autoLibrary = new AutoLibrary(this, credits, this::creditsChanged, this::lyricsChanged, this::lookupFailed,
                 RecordingMatcher::identify, track -> AutoLyrics.lookup(getApplicationContext(), lyricQuery(track)));
@@ -276,13 +281,83 @@ public final class MainActivity extends ComponentActivity {
     void folders() {
         Uri selected = tree();
         String name = selected == null ? "None" : DocumentsContract.getTreeDocumentId(selected);
+        int removed = hiddenCount();
+        LinearLayout body = ui.col();
+        ui.pad(body, 24, 12);
+        TextView note = ui.text("Music and Downloads are read automatically when Android indexes audio. "
+                + "For other audio, select the subfolder where your downloads are saved (for example Download/Seal)."
+                + "\n\nExtra folder: " + name + "\n\nOnly import media you have permission to download.", 14, Ui.SOFT);
+        body.addView(note);
+        ui.gap(body, 14);
+        String removedLabel = removed > 0 ? "Removed recordings (" + removed + ")" : "Removed recordings";
+        AlertDialog[] holder = new AlertDialog[1];
+        Button removedButton = ui.pill(removedLabel, false, () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            removedRecordings();
+        });
+        body.addView(removedButton, Ui.WRAP, Ui.WRAP);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(body);
         AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Music folders")
-                .setMessage("Music and Downloads are read automatically when Android indexes audio. "
-                        + "For other audio, select the subfolder where your downloads are saved (for example Download/Seal)."
-                        + "\n\nExtra folder: " + name + "\n\nOnly import media you have permission to download.")
-                .setPositiveButton("Choose folder", (d,w) -> chooseFolder()).setNegativeButton("Close", null);
-        if (selected != null) dialog.setNeutralButton("Remove folder", (d,w) -> setFolder(null));
-        dialog.show();
+                .setView(scroll)
+                .setPositiveButton("Choose folder", (d, w) -> chooseFolder())
+                .setNegativeButton("Close", null);
+        if (selected != null) dialog.setNeutralButton("Remove folder", (d, w) -> setFolder(null));
+        holder[0] = dialog.show();
+    }
+    int hiddenCount() { return hidden == null ? 0 : hidden.count(); }
+    void hideTrack(Track track) {
+        Library.Info info = lastRawScan != null ? lastRawScan.info(track) : null;
+        hidden.hide(track, info);
+        if (lastRawScan != null) applyLastScan(); else refresh();
+        message("Removed from library. Restore it in Folders.");
+    }
+    private void removedRecordings() {
+        List<HiddenTracks.Entry> removed = hidden.entries(lastRawScan);
+        if (removed.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Removed recordings")
+                    .setMessage("No removed recordings. Open More options on any song in Library to remove recordings from your songs list. Audio files stay on your device.")
+                    .setNegativeButton("Close", null).show();
+            return;
+        }
+        ArrayAdapter<HiddenTracks.Entry> adapter = new ArrayAdapter<>(this, 0, removed) {
+            @Override public View getView(int position, View convert, ViewGroup parent) {
+                HiddenTracks.Entry entry = getItem(position);
+                LinearLayout row = ui.row();
+                row.setMinimumHeight(ui.dp(56));
+                ui.pad(row, 24, 10);
+                LinearLayout text = ui.col();
+                TextView title = ui.text(entry.title(), 15, Ui.INK);
+                title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                ui.singleLine(title);
+                text.addView(title);
+                if (!entry.detail().isEmpty()) {
+                    TextView detail = ui.text(entry.detail(), 13, Ui.SOFT);
+                    ui.singleLine(detail);
+                    text.addView(detail);
+                }
+                ui.grow(row, text);
+                TextView action = ui.text("Add back", 13, Ui.MINT);
+                action.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                action.setPadding(ui.dp(12), 0, 0, 0);
+                row.addView(action);
+                return row;
+            }
+        };
+        new AlertDialog.Builder(this).setTitle("Removed recordings")
+                .setAdapter(adapter, (d, which) -> restoreTrack(removed.get(which)))
+                .setPositiveButton("Add all back", (d, w) -> restoreAllTracks())
+                .setNegativeButton("Close", null).show();
+    }
+    private void restoreTrack(HiddenTracks.Entry entry) {
+        if (!hidden.restore(entry.key())) return;
+        if (lastRawScan != null) applyLastScan(); else refresh();
+        message("Added back: " + entry.title());
+    }
+    private void restoreAllTracks() {
+        if (hidden.restoreAll() == 0) return;
+        if (lastRawScan != null) applyLastScan(); else refresh();
+        message("Added all removed recordings back to library.");
     }
     private void chooseFolder() {
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -353,13 +428,14 @@ public final class MainActivity extends ComponentActivity {
     }
     private void applyCredits(CancellationSignal task, Library.Scan raw) {
         if (task.isCanceled()) return;
-        try { publish(task, raw, credits.apply(raw), false); }
+        Library.Scan visible = hidden.filter(raw);
+        try { publish(task, raw, visible, credits.apply(visible), false); }
         catch (IOException e) {
-            String notice = raw.warning().isEmpty() ? CREDIT_WARNING : raw.warning() + "\n" + CREDIT_WARNING;
-            publish(task, raw, new Library.Scan(raw.tracks(), raw.byUri(), notice, raw.credits()), true);
+            String notice = visible.warning().isEmpty() ? CREDIT_WARNING : visible.warning() + "\n" + CREDIT_WARNING;
+            publish(task, raw, visible, new Library.Scan(visible.tracks(), visible.byUri(), notice, visible.credits()), true);
         }
     }
-    private void publish(CancellationSignal task, Library.Scan raw, Library.Scan result, boolean failedCredits) {
+    private void publish(CancellationSignal task, Library.Scan raw, Library.Scan visible, Library.Scan result, boolean failedCredits) {
         main.post(() -> {
             if (!started || scan != task) return;
             scan = null;
@@ -370,7 +446,7 @@ public final class MainActivity extends ComponentActivity {
             playlists.library(byUri);
             library.update(result, false);
             player.refreshMetadata();
-            if (!failedCredits) autoLibrary.submit(raw, result);
+            if (!failedCredits) autoLibrary.submit(visible, result);
             if (failedCredits && !creditReadFailed) message(CREDIT_WARNING);
             creditReadFailed = failedCredits;
             if (rescan) { rescan = false; creditsDirty = false; refresh(); }

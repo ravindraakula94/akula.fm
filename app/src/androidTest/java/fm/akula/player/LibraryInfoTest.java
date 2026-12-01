@@ -160,4 +160,53 @@ public class LibraryInfoTest {
         Library.Info info = Library.local(new Library.Source(key, bytes, 120, revision), track.artist(), "", false);
         return new Library.Scan(Collections.singletonList(track), byUri, "", Collections.singletonMap(track.uri().toString(), info));
     }
+
+    @Test public void hiddenTracksFilterAliasesPersistAndRestore() {
+        String prefsName = "hidden_tracks_test_" + UUID.randomUUID();
+        String hiddenKey = "file:primary:Recordings/Voice 001.m4a";
+        String keptKey = "file:primary:Music/Keep.mp3";
+        Uri media = Uri.parse("content://media/external_primary/audio/media/501");
+        Uri doc = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ARecordings%2FVoice%20001.m4a");
+        Uri keepUri = Uri.parse("content://media/external_primary/audio/media/502");
+        Track recording = new Track(media, "Voice 001", "", "", 12_000);
+        Track safRecording = new Track(doc, "Voice 001.m4a", "", "", 12_000);
+        Track kept = new Track(keepUri, "Keep", "Artist", "Album", 180_000);
+        Map<String,Track> byUri = new HashMap<>();
+        byUri.put(media.toString(), recording);
+        byUri.put(doc.toString(), recording);
+        byUri.put(keepUri.toString(), kept);
+        Map<String,Library.Info> credits = new HashMap<>();
+        Library.Info recInfo = Library.local(new Library.Source(hiddenKey, 4096, 100, "1"), "", "", false);
+        Library.Info keepInfo = Library.local(new Library.Source(keptKey, 8192, 100, "2"), "Artist", "", false);
+        credits.put(media.toString(), recInfo);
+        credits.put(keepUri.toString(), keepInfo);
+        Library.Scan scan = new Library.Scan(Arrays.asList(recording, kept), byUri, "", credits);
+        Library.Scan folderOnly = single(safRecording, hiddenKey, 4096, "1", doc);
+        try {
+            HiddenTracks store = new HiddenTracks(context(), prefsName);
+            assertEquals(hiddenKey, store.hide(recording, recInfo));
+            assertEquals(1, store.count());
+            HiddenTracks reopened = new HiddenTracks(context(), prefsName);
+            Library.Scan filtered = reopened.filter(scan);
+            assertEquals(1, filtered.tracks().size());
+            assertEquals("Keep", filtered.tracks().get(0).title());
+            assertFalse(filtered.byUri().containsKey(media.toString()));
+            assertFalse(filtered.byUri().containsKey(doc.toString()));
+            assertSame(kept, filtered.byUri().get(keepUri.toString()));
+            assertTrue(reopened.filter(folderOnly).tracks().isEmpty());
+            List<HiddenTracks.Entry> removed = reopened.entries(scan);
+            assertEquals(1, removed.size());
+            assertEquals("Voice 001", removed.get(0).title());
+            assertEquals("Recordings/Voice 001.m4a", removed.get(0).detail());
+            assertTrue(reopened.restore(hiddenKey));
+            assertEquals(0, reopened.count());
+            assertEquals(2, reopened.filter(scan).tracks().size());
+            reopened.hide(recording, recInfo);
+            reopened.hide(kept, keepInfo);
+            assertEquals(2, reopened.restoreAll());
+            assertEquals(0, reopened.count());
+        } finally {
+            context().getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit().clear().commit();
+        }
+    }
 }

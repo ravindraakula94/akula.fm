@@ -352,6 +352,35 @@ public class DeviceTest {
             find(By.text(Pattern.compile("Remove folder", Pattern.CASE_INSENSITIVE))).click();
         } finally { ctx.getContentResolver().delete(download, null, null); }
     }
+    @Test public void removedRecordingIsHiddenFromLibraryAndRestoredFromFolders() throws Exception {
+        instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33
+                ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE");
+        ctx.getSharedPreferences(HiddenTracks.PREFS, Context.MODE_PRIVATE).edit().clear().commit();
+        String title = "AkulaHide" + UUID.randomUUID().toString().substring(0, 8);
+        Uri download = publishWave(title);
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            find(By.text(title));
+            find(By.desc("More options for " + title)).click();
+            find(By.text("Remove from library")).click();
+            await("Removed recording still appears in Library", () -> !device.hasObject(By.text(title)));
+            activity.recreate();
+            find(By.desc("Folders"));
+            SystemClock.sleep(500);
+            assertFalse("Removed recording reappeared after recreate", device.hasObject(By.text(title)));
+            find(By.desc("Folders")).click();
+            find(By.text("Removed recordings (1)")).click();
+            find(By.text("Removed recordings"));
+            find(By.text(title)).click();
+            find(By.desc("More options for " + title));
+            find(By.desc("Folders")).click();
+            find(By.text("Removed recordings")).click();
+            find(By.textContains("No removed recordings"));
+            find(By.text(Pattern.compile("Close", Pattern.CASE_INSENSITIVE))).click();
+        } finally {
+            ctx.getContentResolver().delete(download, null, null);
+            ctx.getSharedPreferences(HiddenTracks.PREFS, Context.MODE_PRIVATE).edit().clear().commit();
+        }
+    }
     @Test public void discoverIsReadyWithoutApiKeySetup() {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             find(By.text("Discover")).click();

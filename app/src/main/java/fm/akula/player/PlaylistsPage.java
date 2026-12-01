@@ -149,13 +149,17 @@ final class PlaylistsPage {
         ui.rows(list, rows);
     }
     void back() { id = -1; name = ""; refresh(); }
-    void addTrack(Track track) {
+    void trackOptions(Track track, Runnable onRemove) {
         read(db::all, entries -> {
-            String[] choices = new String[entries.size() + 1];
+            int extra = onRemove == null ? 1 : 2;
+            String[] choices = new String[entries.size() + extra];
             for (int i = 0; i < entries.size(); i++) choices[i] = "Add to " + entries.get(i).name();
-            choices[choices.length - 1] = "+ New playlist";
+            int createIndex = entries.size();
+            choices[createIndex] = "+ New playlist";
+            if (onRemove != null) choices[createIndex + 1] = "Remove from library";
             new AlertDialog.Builder(app).setTitle(track.title()).setItems(choices, (d, which) -> {
-                if (which == choices.length - 1) { newList(track); return; }
+                if (which == createIndex) { newList(track); return; }
+                if (onRemove != null && which == createIndex + 1) { onRemove.run(); return; }
                 Playlists.Entry dest = entries.get(which);
                 change(() -> db.add(dest.id(), track.uri().toString()), "Track is already in this playlist.", "Added to " + dest.name());
             }).setNegativeButton("Cancel", null).show();
