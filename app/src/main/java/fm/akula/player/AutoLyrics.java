@@ -7,6 +7,7 @@ import android.util.Log;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +26,7 @@ final class AutoLyrics {
     private static final Pattern HEADER = Pattern.compile("(?im)^\\[(?:ar|al|ti|by|offset|length|re|ve):[^\\n]*]\\s*$");
     private static final Pattern MARKUP = Pattern.compile("(?i)<(?:html|script|iframe|div|p|br|img)(?:\\s|/?>)");
     private static final Pattern TRANSLATION = Pattern.compile("(?im)(?:^|\\[|\\()\\s*(?:English\\s+translation|translated\\s+(?:lyrics|into\\s+English))\\b");
+    private static final Pattern NAMES = Pattern.compile("\\s*[,;&]\\s*|\\s+(?:and|feat(?:uring)?\\.?|ft\\.?)\\s+", Pattern.CASE_INSENSITIVE);
     private static long lastRequest;
     private AutoLyrics() {}
 
@@ -118,11 +120,19 @@ final class AutoLyrics {
         return key(s.replaceAll("(?i)\\s*\\((?:original\\s+)?(?:motion\\s+pictures?\\s+|film\\s+)?soundtrack\\)\\s*$|\\s*[-–]\\s*single\\s*$", ""));
     }
     private static String value(JSONObject obj, String name) { return obj.isNull(name) ? "" : obj.optString(name); }
+    /** LRCLIB often spells a long credit differently ("Tanvi Shah, Bhargavi Pillai" for Apple's "Tanvi & Bhargavi"). */
+    private static boolean sameArtist(String ours, String theirs) {
+        if (key(ours).equals(key(theirs))) return true;
+        Set<String> names = new HashSet<>();
+        for (String name : NAMES.split(ours)) if (key(name).length() > 1) names.add(key(name));
+        for (String name : NAMES.split(theirs)) if (names.contains(key(name))) return true;
+        return false;
+    }
     private static void collect(List<Candidate> found, JSONObject row, Track song) {
         Object type = row == null ? null : row.opt("lyricsType");
         if (row == null || row.optBoolean("instrumental") || row.optBoolean("isTranslation")
                 || "translation".equalsIgnoreCase(String.valueOf(type)) || TRANSLATION.matcher(String.valueOf(type)).find()
-                || !key(song.title()).equals(key(value(row, "trackName"))) || !key(song.artist()).equals(key(value(row, "artistName")))
+                || !key(song.title()).equals(key(value(row, "trackName"))) || !sameArtist(song.artist(), value(row, "artistName"))
                 || !album(song.album()).equals(album(value(row, "albumName")))) return;
         double duration = row.optDouble("duration", -1);
         boolean known = duration > 0 && song.duration() > 0;

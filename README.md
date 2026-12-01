@@ -61,7 +61,7 @@ switch inside it. They can be reviewed independently.
 Automatic identification and online lyrics are **always on**; there is no setup card or settings. While the app is open, Apple receives recording search terms such as song title, artist and film, and LRCLIB receives a confirmed recording's title, artist, album and duration. Audio files, folder paths, playlists and your YouTube key are never sent.
 
 - [ ] `AUTO-01` **Automatic recording identification** checks existing and newly added songs against Apple's catalog while the app is open. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs. Manual choices saved by earlier versions are respected.
-- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. No YouTube key is needed, and found words are saved in the app.
+- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. Credits count as the same artist when they share a name, because LRCLIB often spells long film-song credits differently. No YouTube key is needed, and found words are saved in the app.
 
 ### Playlists
 
@@ -152,7 +152,9 @@ Song details and lyrics are filled in automatically; see [automatic song info](#
 There is no manual recording search or lyrics lookup. Matches and restored
 file details saved by earlier versions are kept, and the audio files and
 playlist membership never change.
-The Artists view lists separately credited performers. Albums uses release credits to
+The Artists view lists separately credited performers. When Apple credits more
+singers than the lookup can confirm, as film songs often do, the song is listed
+under its lead singer and the full credit is still shown. Albums uses release credits to
 keep compilations together and distinguish different artists' albums with
 the same name. Untagged tracks stay in Songs; folder names are not treated
 as album titles just because a file was stored there.

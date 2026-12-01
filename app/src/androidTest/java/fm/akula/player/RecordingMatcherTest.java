@@ -110,6 +110,11 @@ public class RecordingMatcherTest {
         assertEquals("itunes:94", m.recordingId());
         assertEquals("Far Shore feat. Luïsa", m.artist());
         assertEquals(Arrays.asList("Far Shore", "Luïsa"), m.artists());
+        f.directory.clear();
+        m = identify(track("Paper Tide (feat. Luïsa)", "", "", 185000), null, f);
+        assertEquals("itunes:94", m.recordingId());
+        assertEquals("An unverified featured artist is not credited", "Far Shore", m.artist());
+        assertEquals(Collections.singletonList("Far Shore"), m.artists());
     }
 
     @Test public void neverSplitsAGroupOrAssignsAnUnverifiedCollaborator() throws Exception {
@@ -119,7 +124,26 @@ public class RecordingMatcherTest {
         assertEquals(Collections.singletonList("Glass, Tin & Clay"),
                 identify(track("Chrome Lark", "", "", 179100), null, f).artists());
         group.put("artistName", "Glass, Tin & Clay & Unlisted");
-        assertNull(identify(track("Chrome Lark", "", "", 179100), null, f));
+        RecordingMatcher.Match m = identify(track("Chrome Lark", "", "", 179100), null, f);
+        assertEquals("itunes:61", m.recordingId());
+        assertEquals("Glass, Tin & Clay & Unlisted", m.artist());
+        assertEquals(Collections.singletonList("Glass, Tin & Clay"), m.artists());
+    }
+
+    @Test public void keepsAFilmSongWhoseCreditNamesMoreSingersThanCanBeVerified() throws Exception {
+        String singers = "Ari, Bex, Cato, Dov, Eir, Fen & Gil";
+        Fixture f = new Fixture(song(181, 81, "Moon Dance", singers, "Tidewater" + OST, 265000));
+        f.directory.add(artist(81, "Ari"));
+        // The title names the film, its actors and its composer, but none of the singers.
+        Track video = track("Lyrical: Moon Dance | Tidewater | Kian Ross, Lia Moor | Oskar Vale", "", "", 282000);
+        RecordingMatcher.Match m = identify(video, null, f);
+        assertEquals("itunes:181", m.recordingId());
+        assertEquals(singers, m.artist());
+        assertEquals(Collections.singletonList("Ari"), m.artists());
+        assertEquals(Arrays.asList("moon dance", "id:81"), f.queries);
+        f.directory.clear();
+        assertEquals("Without a lead artist the credit stays whole", Collections.singletonList(singers),
+                identify(video, null, f).artists());
     }
 
     @Test public void acceptsFilmAlbumCreditsThatAlsoNameTheComposer() throws Exception {
@@ -217,7 +241,10 @@ public class RecordingMatcherTest {
         assertEquals("Ari, Bex, Cato & Dov", m.artist());
         assertEquals(Arrays.asList("Ari", "Bex", "Cato", "Dov"), m.artists());
         f.directory.add(artist(85, "Cato & Dov"));
-        assertNull("A duo at the end of the credit is not split into members", identify(video, null, f));
+        m = identify(video, null, f);
+        assertEquals("itunes:162", m.recordingId());
+        assertEquals("Ari, Bex, Cato & Dov", m.artist());
+        assertEquals("A duo at the end of the credit is not split into members", Collections.singletonList("Ari"), m.artists());
         f.directory.remove(f.directory.size() - 1);
         again.put("releaseDate", "2021-01-01T00:00:00Z");
         assertNull(identify(video, null, f));

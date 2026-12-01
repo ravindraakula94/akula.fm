@@ -18,6 +18,14 @@ public class AutoLyricsTest {
         assertNull(AutoLyrics.select(SONG, rows(row("Other Artist", 207, "Words from a different artist entirely"))));
     }
 
+    @Test public void acceptsWordsWhoseCreditNamesTheSingersDifferently() throws Exception {
+        Track film = new Track(null, "Silent Orbit", "Ari, Bex, Cato & Dov", "Silicate", 207000);
+        assertEquals("Words for the full cast", AutoLyrics.select(film,
+                rows(row("Ari, Bex, Cato Shah, Dov Pillai", 207, "Words for the full cast"))).body());
+        assertEquals("Words for the lead singer", AutoLyrics.select(film, rows(row("Ari", 207, "Words for the lead singer"))).body());
+        assertNull(AutoLyrics.select(film, rows(row("Cato Shah", 207, "Words with no singer in common"))));
+    }
+
     @Test public void requestsOnlyLrclibAddressesTheNetworkPolicyAllows() throws Exception {
         assertTrue(CatalogHttp.allowed(new URL(AutoLyrics.exactAddress(SONG, true))));
         assertTrue(CatalogHttp.allowed(new URL(AutoLyrics.searchAddress("Silent Orbit", "Meadow", "Silicate"))));

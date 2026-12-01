@@ -31,7 +31,7 @@ final class AutoLibrary {
     private record Entry(Track shown, Library.Source source, String id, AutoLyrics.Text text) {}
     private record Ticket(String key, String stamp, long after, int failures) {}
     /** Bump when RecordingMatcher or AutoLyrics rules change so songs they missed are looked up again. */
-    private static final int RULES = 4;
+    private static final int RULES = 5;
 
     private final TrackCredits credits;
     private final Identifier identifier;

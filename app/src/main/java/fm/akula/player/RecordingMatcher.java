@@ -104,7 +104,6 @@ final class RecordingMatcher {
             Song winner = select(local, found.values());
             if (winner == null) continue;
             Credit credit = new Directory(catalog).credits(winner);
-            if (credit == null) return null;
             interrupted();
             return new Match("itunes:" + winner.id, winner.name, credit.display, credit.names,
                     winner.film.isEmpty() ? winner.album : winner.film, winner.owner, "", winner.ms);
@@ -646,10 +645,10 @@ final class RecordingMatcher {
         int calls;
         Directory(Catalog catalog) { this.catalog = catalog; }
 
+        /** Never rejects the song: a credit that cannot be split is kept whole and shown as Apple lists it. */
         Credit credits(Song song) throws IOException, InterruptedException {
             List<String> names = new ArrayList<>();
-            if (!JOIN.matcher(song.artist).find()) names.add(song.artist);
-            else {
+            if (JOIN.matcher(song.artist).find()) {
                 JSONArray rows = read("lookup?country=in&id=" + song.artistId, 1);
                 String primary = "";
                 for (int i = 0; i < rows.length(); i++) {
@@ -657,25 +656,28 @@ final class RecordingMatcher {
                     if (row.optLong("artistId") == song.artistId && "artist".equals(text(row, "wrapperType")))
                         primary = text(row, "artistName");
                 }
-                if (primary.isEmpty()) return null;
-                if (artistKey(primary).equals(artistKey(song.artist))) names.add(song.artist);
-                else {
-                    Matcher join = JOIN.matcher(song.artist);
-                    String rest = "";
-                    while (join.find()) if (artistKey(song.artist.substring(0, join.start())).equals(artistKey(primary))) {
+                Matcher join = JOIN.matcher(song.artist);
+                while (!primary.isEmpty() && join.find())
+                    if (artistKey(song.artist.substring(0, join.start())).equals(artistKey(primary))) {
                         names.add(song.artist.substring(0, join.start()).trim());
-                        rest = song.artist.substring(join.end()).trim();
+                        // Film songs can credit more singers than the request budget verifies; then only the lead counts.
+                        verify(song.artist.substring(join.end()).trim(), names);
                         break;
                     }
-                    if (!appendVerified(rest, names)) return null;
-                }
             }
+            if (names.isEmpty()) names.add(song.artist);
             String feat = song.title.feature;
             int before = names.size();
-            if (!feat.isEmpty() && !listed(feat, song.artist) && !appendVerified(feat, names)) return null;
+            if (!feat.isEmpty() && !listed(feat, song.artist)) verify(feat, names);
             String display = song.artist;
             if (names.size() > before) display += " feat. " + String.join(" & ", names.subList(before, names.size()));
             return new Credit(display, Collections.unmodifiableList(names));
+        }
+
+        /** Adds the credit's names only if every one of them is a verified Apple artist. */
+        private void verify(String credit, List<String> names) throws IOException, InterruptedException {
+            int mark = names.size();
+            if (!appendVerified(credit, names)) names.subList(mark, names.size()).clear();
         }
 
         private boolean appendVerified(String credit, List<String> names) throws IOException, InterruptedException {
