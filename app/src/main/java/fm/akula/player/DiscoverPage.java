@@ -108,16 +108,16 @@ final class DiscoverPage {
         list.setSelection(0);
         downloads.execute(() -> {
             try {
-                String name = AudioDownload.save(ctx, file, engine);
-                finishSave("Saved " + name + " to Music/akula.fm", true);
-                if (video != null) {
-                    try {
-                        Uri track = Artwork.remember(ctx.getApplicationContext(), name, video, thumbnail);
-                        ctx.runOnUiThread(() -> { if (!closed && !ctx.isDestroyed()) ctx.player.artwork.saved(track); });
-                    } catch (IOException | SecurityException | IllegalStateException | IllegalArgumentException e) {
-                        android.util.Log.w("AkulaArtwork", "Audio saved; its optional thumbnail was unavailable", e);
+                AudioDownload.Saved saved = AudioDownload.save(ctx, file, engine,
+                        video == null ? null : () -> Artwork.cover(video, thumbnail));
+                if (!saved.embedded() && saved.cover() != null) {
+                    try { Artwork.remember(ctx.getApplicationContext(), saved.uri(), saved.cover()); }
+                    catch (IOException | RuntimeException e) {
+                        android.util.Log.w("AkulaArtwork", "Audio saved; its cover could not be kept", e);
                     }
                 }
+                finishSave("Saved " + saved.name() + " to Music/akula.fm", true);
+                ctx.runOnUiThread(() -> { if (!closed && !ctx.isDestroyed()) ctx.player.artwork.saved(saved.uri()); });
             } catch (IOException | SecurityException | IllegalStateException e) {
                 finishSave("Save failed: " + e.getMessage(), false);
             } catch (InterruptedException e) {

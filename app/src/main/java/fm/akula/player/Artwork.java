@@ -1,8 +1,6 @@
 package fm.akula.player;
 
-import android.content.ContentUris;
 import android.content.Context;
-import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
@@ -12,8 +10,8 @@ import android.provider.MediaStore.Audio.Media;
 import android.util.AtomicFile;
 import android.util.Log;
 import android.util.LruCache;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -132,26 +130,34 @@ final class Artwork {
         File path = coverFile(ctx, track);
         if (path != null) new AtomicFile(path).delete();
     }
-    static Uri remember(Context ctx, String fileName, YouTube.Video video, Bitmap cached) throws IOException {
-        Uri track;
-        try (Cursor c = ctx.getContentResolver().query(IMPORTS, new String[]{Media._ID},
-                Media.RELATIVE_PATH + "=? AND " + Media.DISPLAY_NAME + "=? AND " + Media.IS_PENDING + "=0",
-                new String[]{AudioDownload.DIRECTORY,fileName}, null)) {
-            if (c == null || !c.moveToFirst()) throw new FileNotFoundException("Saved track is no longer available.");
-            track = ContentUris.withAppendedId(IMPORTS, c.getLong(0));
+    /** The sharpest available cover for a video. Uses the network, so call it off the UI thread. */
+    static Cover cover(YouTube.Video video, Bitmap listed) throws IOException {
+        boolean known = video.id().matches("[A-Za-z0-9_-]{11}");
+        for (String size : known ? new String[]{"maxresdefault", "hq720"} : new String[0]) {
+            try {
+                Cover cover = jpeg(VideoResults.fetch("https://i.ytimg.com/vi/" + video.id() + "/" + size + ".jpg"));
+                if (cover.width() >= 480) return cover;
+            } catch (IOException e) { Log.i("AkulaArtwork", "No " + size + " cover: " + e.getMessage()); }
         }
-        Bitmap image = cached != null ? cached : VideoResults.load(video.thumbnail().isEmpty()
-                ? "https://i.ytimg.com/vi/" + video.id() + "/mqdefault.jpg" : video.thumbnail());
-        File path = coverFile(ctx, track);
-        if (path == null) throw new IOException("Unable to identify artwork for saved media.");
-        Files.createDirectories(path.getParentFile().toPath());
-        AtomicFile atomic = new AtomicFile(path);
-        FileOutputStream out = atomic.startWrite();
-        try {
-            if (!image.compress(Bitmap.CompressFormat.JPEG, 88, out)) throw new IOException("Could not encode the video thumbnail.");
-            atomic.finishWrite(out);
-        } catch (IOException e) { atomic.failWrite(out); throw e; }
-        return track;
+        if (listed != null) return encode(listed);
+        if (!video.thumbnail().isEmpty()) return jpeg(VideoResults.fetch(video.thumbnail()));
+        return known ? jpeg(VideoResults.fetch("https://i.ytimg.com/vi/" + video.id() + "/mqdefault.jpg")) : null;
+    }
+    /** Keeps JPEG bytes as they are and re-encodes other image formats. */
+    private static Cover jpeg(byte[] image) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(image, 0, image.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("Unreadable cover image.");
+        if ("image/jpeg".equals(bounds.outMimeType)) return new Cover(image, bounds.outWidth, bounds.outHeight);
+        Bitmap bitmap = BitmapFactory.decodeByteArray(image, 0, image.length);
+        if (bitmap == null) throw new IOException("Unreadable cover image.");
+        try { return encode(bitmap); } finally { bitmap.recycle(); }
+    }
+    private static Cover encode(Bitmap bitmap) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) throw new IOException("Could not encode the cover.");
+        return new Cover(out.toByteArray(), bitmap.getWidth(), bitmap.getHeight());
     }
     void close() {
         closed = true; generation++;

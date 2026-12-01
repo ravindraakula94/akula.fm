@@ -520,6 +520,25 @@ public class DeviceTest {
                 }
                 assertArrayEquals("Expected the original encoded samples from the higher-quality stream",
                         aacSamples(high), aacSamples(actual));
+                byte[] cover;
+                try (android.media.MediaMetadataRetriever metadata = new android.media.MediaMetadataRetriever()) {
+                    metadata.setDataSource(actual.getAbsolutePath());
+                    cover = metadata.getEmbeddedPicture();
+                }
+                assertNotNull("Expected the listed thumbnail inside the saved file", cover);
+                android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(cover, 0, cover.length, bounds);
+                android.graphics.Bitmap listed = onMain(() -> {
+                    VideoResults rows = (VideoResults) list.get().getAdapter();
+                    return rows.cached(rows.getItem(0));
+                });
+                assertNotNull(listed);
+                assertEquals("image/jpeg", bounds.outMimeType);
+                assertEquals(listed.getWidth() + "x" + listed.getHeight(), bounds.outWidth + "x" + bounds.outHeight);
+                File kept = Artwork.coverFile(ctx, ContentUris.withAppendedId(
+                        MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentUris.parseId(saved)));
+                assertTrue("An embedded cover needs no private copy", kept == null || !kept.exists());
                 ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());
                 try { assertDecodes(player, saved, "selected watch-result audio"); }
                 finally { onMain(() -> { player.release(); return null; }); }

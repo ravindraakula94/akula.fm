@@ -1,6 +1,7 @@
 package fm.akula.player;
 
 import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.net.Uri;
@@ -28,6 +29,9 @@ final class AudioDownload {
     interface Engine {
         void run(Context app, File work, List<String> request) throws IOException, InterruptedException;
     }
+    interface CoverSource { Artwork.Cover fetch() throws IOException; }
+    /** A published track and the cover found for it, which is inside the file when {@code embedded}. */
+    record Saved(String name, Uri uri, Artwork.Cover cover, boolean embedded) {}
 
     static URI link(String input) {
         URI uri;
@@ -46,7 +50,7 @@ final class AudioDownload {
         return uri;
     }
 
-    static String save(Context context, URI link, Engine engine) throws IOException, InterruptedException {
+    static Saved save(Context context, URI link, Engine engine, CoverSource source) throws IOException, InterruptedException {
         Context app = context.getApplicationContext();
         File work = Files.createTempDirectory(app.getCacheDir().toPath(), "audio-import-").toFile();
         try {
@@ -70,7 +74,16 @@ final class AudioDownload {
                 case "wav" -> "audio/wav";
                 default -> throw new IOException("The extractor did not return a supported audio file.");
             };
-            return publish(app.getContentResolver(), files[0], mime);
+            Artwork.Cover cover = null;
+            boolean embedded = false;
+            try { if (source != null) cover = source.fetch(); }
+            catch (IOException | RuntimeException e) { Log.w("AkulaDownload", "Cover unavailable", e); }
+            if (cover != null) {
+                try { embedded = CoverTags.embed(files[0], cover.jpeg(), cover.width(), cover.height()); }
+                catch (IOException | RuntimeException e) { Log.w("AkulaDownload", "Could not embed the cover", e); }
+            }
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
+            return publish(app.getContentResolver(), files[0], mime, cover, embedded);
         } finally {
             try { clean(work.toPath()); }
             catch (IOException e) { Log.w("AkulaDownload", "Could not clean temporary download files", e); }
@@ -95,16 +108,19 @@ final class AudioDownload {
         });
     }
 
-    private static String publish(ContentResolver resolver, File file, String mime) throws IOException, InterruptedException {
+    private static Saved publish(ContentResolver resolver, File file, String mime, Artwork.Cover cover, boolean embedded)
+            throws IOException, InterruptedException {
         ContentValues values = new ContentValues();
         values.put(Media.DISPLAY_NAME, file.getName());
         values.put(Media.MIME_TYPE, mime);
         values.put(Media.RELATIVE_PATH, DIRECTORY);
         values.put(Media.IS_PENDING, 1);
-        Uri row = resolver.insert(Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY), values);
+        Uri collection = Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        Uri row = resolver.insert(collection, values);
         if (row == null) throw new IOException("Android could not create the music file.");
         boolean published = false;
         try {
+            Uri track = ContentUris.withAppendedId(collection, ContentUris.parseId(row));
             try (OutputStream out = resolver.openOutputStream(row)) {
                 if (out == null) throw new IOException("Android could not open the music file for writing.");
                 Files.copy(file.toPath(), out);
@@ -119,7 +135,7 @@ final class AudioDownload {
             values.put(Media.IS_PENDING, 0);
             if (resolver.update(row, values, null, null) != 1) throw new IOException("Android could not publish the music file.");
             published = true;
-            return displayName;
+            return new Saved(displayName, track, cover, embedded);
         } finally {
             if (!published && resolver.delete(row, null, null) != 1)
                 Log.w("AkulaDownload", "Could not remove the pending media entry");

@@ -13,6 +13,7 @@ import android.widget.BaseAdapter;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
@@ -27,6 +28,7 @@ import java.util.concurrent.Future;
 import javax.net.ssl.HttpsURLConnection;
 
 final class VideoResults extends BaseAdapter {
+    private static final int MAX_IMAGE = 4 * 1024 * 1024;
     private final Ui ui;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService images = Executors.newFixedThreadPool(2);
@@ -64,6 +66,13 @@ final class VideoResults extends BaseAdapter {
     }
     Bitmap cached(YouTube.Video video) { return cache.get(video.thumbnail()); }
     static Bitmap load(String url) throws IOException {
+        byte[] image = fetch(url);
+        Bitmap bitmap = BitmapFactory.decodeByteArray(image, 0, image.length);
+        if (bitmap == null) throw new IOException("Unreadable thumbnail.");
+        return bitmap;
+    }
+    /** Downloads an image of at most 4 MB over HTTPS without following redirects. */
+    static byte[] fetch(String url) throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
         try {
             connection.setConnectTimeout(5000);
@@ -71,10 +80,15 @@ final class VideoResults extends BaseAdapter {
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             if (connection.getResponseCode() != 200) throw new IOException("Thumbnail HTTP " + connection.getResponseCode());
+            if (connection.getContentLengthLong() > MAX_IMAGE) throw new IOException("Thumbnail too large.");
             try (InputStream input = connection.getInputStream()) {
-                Bitmap bitmap = BitmapFactory.decodeStream(input);
-                if (bitmap == null) throw new IOException("Unreadable thumbnail.");
-                return bitmap;
+                ByteArrayOutputStream image = new ByteArrayOutputStream();
+                byte[] buffer = new byte[16 * 1024];
+                for (int n; (n = input.read(buffer)) != -1; ) {
+                    if (image.size() + n > MAX_IMAGE) throw new IOException("Thumbnail too large.");
+                    image.write(buffer, 0, n);
+                }
+                return image.toByteArray();
             }
         } finally { connection.disconnect(); }
     }
