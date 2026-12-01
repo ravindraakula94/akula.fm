@@ -106,6 +106,7 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `CARD-05` Read scrollable plain lyrics and their source in place of the cover; switch back to artwork without interrupting playback. There is no karaoke highlighting.
 - [ ] `CARD-06` Prefer original words in Latin letters for non-English recordings; label automatic romanization when used. Reuse saved lyrics locally on later plays.
 - [ ] `CARD-07` Open the sheet on artwork and reset to artwork on a track change. Refreshing an unchanged lyric does not reset its reading position.
+- [ ] `CARD-08` After an update, move covers that earlier versions kept only in private storage into their downloaded songs, keeping each song's details and saved lyrics without another lookup. A song in the play queue moves on a later launch; a file the app can't change keeps its private copy.
 
 ### Discover: search and downloads
 
@@ -146,8 +147,11 @@ Songs saved from Discover carry the video's thumbnail inside the audio file,
 so the cover survives reinstalling the app and also appears on the lock
 screen and media notification. When a file can't hold a cover, the app keeps
 it in its private storage instead, which uninstalling clears. Earlier versions
-kept every Discover cover only in private storage, so those songs lose their
-cover if the app is uninstalled; downloading the song again restores it.
+kept every Discover cover only in private storage. After an update, the app
+moves those covers into their songs in the background, keeping each song's
+details and lyrics; a song in the play queue moves on a later launch. Until a
+cover has moved, uninstalling the app loses it; downloading the song again
+restores it.
 
 #### Removing, deleting and excluding songs
 
