@@ -149,22 +149,26 @@ final class PlaylistsPage {
         ui.rows(list, rows);
     }
     void back() { id = -1; name = ""; refresh(); }
-    void trackOptions(Track track, Runnable onRemove) {
+    void trackOptions(Track track, Runnable onRemove, Runnable onDelete) {
         read(db::all, entries -> {
-            int extra = onRemove == null ? 1 : 2;
+            int extra = 1 + (onRemove == null ? 0 : 1) + (onDelete == null ? 0 : 1);
             String[] choices = new String[entries.size() + extra];
             for (int i = 0; i < entries.size(); i++) choices[i] = "Add to " + entries.get(i).name();
             int createIndex = entries.size();
+            int removeIndex = onRemove == null ? -1 : createIndex + 1, deleteIndex = onDelete == null ? -1 : choices.length - 1;
             choices[createIndex] = "+ New playlist";
-            if (onRemove != null) choices[createIndex + 1] = "Remove from library";
+            if (onRemove != null) choices[removeIndex] = "Remove from library";
+            if (onDelete != null) choices[deleteIndex] = "Delete from device";
             new AlertDialog.Builder(app).setTitle(track.title()).setItems(choices, (d, which) -> {
                 if (which == createIndex) { newList(track); return; }
-                if (onRemove != null && which == createIndex + 1) { onRemove.run(); return; }
+                if (which == removeIndex) { onRemove.run(); return; }
+                if (which == deleteIndex) { onDelete.run(); return; }
                 Playlists.Entry dest = entries.get(which);
                 change(() -> db.add(dest.id(), track.uri().toString()), "Track is already in this playlist.", "Added to " + dest.name());
             }).setNegativeButton("Cancel", null).show();
         }, "Couldn't load playlists.");
     }
+    void removeEverywhere(List<String> uris) { change(() -> db.removeEverywhere(uris), "Couldn't update playlists.", ""); }
     private void newList(Track first) {
         EditText input = ui.field("Playlist name");
         LinearLayout form = ui.col(); ui.pad(form, 20, 8); form.addView(input);
