@@ -32,6 +32,7 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
+import android.widget.TextView;
 import androidx.media3.common.MediaItem;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.test.core.app.ActivityScenario;
@@ -65,6 +66,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 public class DeviceTest {
@@ -319,11 +321,11 @@ public class DeviceTest {
         CountDownLatch release = new CountDownLatch(1);
         AtomicReference<DiscoverPage> screen = new AtomicReference<>();
         AtomicReference<LinearLayout> root = new AtomicReference<>();
-        AtomicReference<Intent> opened = new AtomicReference<>();
+        List<Intent> opened = new CopyOnWriteArrayList<>();
         Instrumentation.ActivityMonitor browser = new Instrumentation.ActivityMonitor() {
             @Override public Instrumentation.ActivityResult onStartActivity(Intent intent) {
-                if (!Intent.ACTION_VIEW.equals(intent.getAction())) return null;
-                opened.set(intent);
+                if (!Intent.ACTION_CHOOSER.equals(intent.getAction()) && !Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+                opened.add(intent);
                 return new Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null);
             }
         };
@@ -358,8 +360,26 @@ public class DeviceTest {
 
                 find(By.clazz("android.widget.EditText")).setText("piano & drums");
                 find(By.text("Search")).click();
+                find(By.desc("Open on YouTube " + first.title())).click();
+                await("YouTube icon did not open the chooser", () -> !opened.isEmpty());
+                Intent chooser = opened.remove(0);
+                assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+                Intent target = androidx.core.content.IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent.class);
+                assertNotNull(target);
+                assertEquals(Intent.ACTION_VIEW, target.getAction());
+                assertEquals(first.url(), target.getDataString());
+                find(By.desc("Download " + first.title()));
+                assertFalse(device.hasObject(By.descStartsWith("Loading preview ")));
+                assertTrue("YouTube icon started a transfer", downloads.isEmpty());
+
                 find(By.text(second.title())).click();
                 find(By.desc("Loading preview Fixture drums"));
+                activity.onActivity(a -> {
+                    ListView list = firstView(root.get(), ListView.class);
+                    Predicate<View> spinner = v -> v instanceof ProgressBar bar && bar.isIndeterminate();
+                    assertEquals(1, countShown(list, spinner));
+                    assertEquals(1, countShown(list.getChildAt(1 - list.getFirstVisiblePosition()), spinner));
+                });
                 release.countDown();
                 await("Preview did not play the fixture", () -> onMain(() -> {
                     SeekBar bar = firstView(root.get(), SeekBar.class);
@@ -369,13 +389,16 @@ public class DeviceTest {
                 find(By.desc("Preview position Fixture drums")).click();
                 await("Could not seek while paused", () -> onMain(() ->
                         firstView(root.get(), SeekBar.class).getProgress() >= 450));
+                awaitDrumsTime(root.get(), 45);
                 int start = onMain(() -> firstView(root.get(), SeekBar.class).getProgress());
                 find(By.desc("Forward 10 seconds Fixture drums")).click();
                 await("Did not advance ten seconds", () -> onMain(() ->
                         Math.abs(firstView(root.get(), SeekBar.class).getProgress() - start - 111) < 3));
+                awaitDrumsTime(root.get(), 55);
                 find(By.desc("Back 10 seconds Fixture drums")).click();
                 await("Did not move back ten seconds", () -> onMain(() ->
                         Math.abs(firstView(root.get(), SeekBar.class).getProgress() - start) < 3));
+                awaitDrumsTime(root.get(), 45);
                 find(By.text(first.title())).click();
                 find(By.desc("Pause preview Fixture piano"));
                 int paused = onMain(() -> {
@@ -396,7 +419,7 @@ public class DeviceTest {
                 find(By.desc("Saved Fixture drums"));
                 find(By.desc("Close preview Fixture drums")).click();
                 assertEquals("A ready preview must not transfer again", Arrays.asList(second.url(), first.url()), downloads);
-                assertNull("Discover launched an external viewer", opened.get());
+                assertTrue("Discover launched an unexpected external viewer: " + opened, opened.isEmpty());
                 assertEquals(1, apiCalls.get());
             } finally {
                 release.countDown();
@@ -410,10 +433,101 @@ public class DeviceTest {
                     "relative_path=? AND _display_name LIKE ?", new String[]{AudioDownload.DIRECTORY, name + "%"});
         }
     }
+    private static int countShown(View view, Predicate<View> matches) {
+        if (view == null || !view.isShown()) return 0;
+        int count = matches.test(view) ? 1 : 0;
+        if (view instanceof ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) count += countShown(group.getChildAt(i), matches);
+        return count;
+    }
+    private static boolean showsTime(View row, int seconds) {
+        String time = Track.time(seconds * 1000L);
+        return countShown(row, v -> v instanceof TextView label && label.getText().toString().contains(time)) > 0;
+    }
+    private void awaitDrumsTime(View root, int seconds) throws Exception {
+        await("Expected drums near " + Track.time(seconds * 1000L) + " of 1:30", () -> onMain(() -> {
+            ListView list = firstView(root, ListView.class);
+            View row = list.getChildAt(1 - list.getFirstVisiblePosition());
+            return showsTime(row, 90) && (showsTime(row, seconds) || showsTime(row, seconds - 1) || showsTime(row, seconds + 1));
+        }));
+    }
+    @Test public void previewPlaysBeforeTransferFinishesAndSavesTheSameAudio() throws Exception {
+        YouTube.Video video = new YouTube.Video("slow", "Slow recording", "", "");
+        String name = "AkulaPartial" + UUID.randomUUID() + ".m4a";
+        File fixture = Files.createTempDirectory(ctx.getCacheDir().toPath(), "early-play-").toFile();
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger transfers = new AtomicInteger();
+        AtomicReference<DiscoverPage> page = new AtomicReference<>();
+        AtomicReference<LinearLayout> root = new AtomicReference<>();
+        String previous = resetDownloads();
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            File original = new File(fixture, "pulse.m4a"), track = new File(fixture, name);
+            try (InputStream in = instr.getContext().getAssets().open("audio/pulse.m4a")) {
+                Files.copy(in, original.toPath());
+            }
+            runFixtureFfmpeg(fixture, "-stream_loop", "5", "-i", original.getPath(), "-c:a", "copy",
+                    "-movflags", "+faststart", track.getPath());
+            byte[] audio = Files.readAllBytes(track.toPath());
+            try {
+                activity.onActivity(a -> {
+                    Ui ui = new Ui(a);
+                    YouTube search = new YouTube() {
+                        @Override List<Video> search(String q) { return List.of(video); }
+                    };
+                    page.set(new DiscoverPage(a, ui, search, (app, work, options, progress) -> {
+                        transfers.incrementAndGet();
+                        File part = new File(work, name + ".part");
+                        try (OutputStream out = new FileOutputStream(part)) {
+                            int split = audio.length / 4;
+                            out.write(audio, 0, split);
+                            progress.accept(250);
+                            if (!release.await(45, TimeUnit.SECONDS)) throw new java.io.IOException("Preview stalled");
+                            out.write(audio, split, audio.length - split);
+                        }
+                        Files.move(part.toPath(), new File(work, name).toPath());
+                        progress.accept(1000);
+                    }));
+                    root.set(ui.col());
+                    page.get().build(root.get(), "");
+                    showDiscover(a, root.get());
+                    page.get().search("slow");
+                });
+                find(By.text(video.title())).click();
+                await("Playhead did not advance with only the first quarter available", () -> onMain(() -> {
+                    SeekBar bar = firstView(root.get(), SeekBar.class);
+                    return bar != null && bar.getProgress() >= 60 && bar.getProgress() < 250;
+                }));
+                find(By.desc("Download " + video.title())).click();
+                find(By.desc("Downloading " + video.title()));
+                release.countDown();
+                find(By.desc("Saved " + video.title()));
+                assertTrue(onMain(() -> firstView(firstView(root.get(), DownloadButton.class), ImageView.class).isShown()));
+                await("Playback stopped at the temporary end of the file", () -> onMain(() ->
+                        firstView(root.get(), SeekBar.class).getProgress() > 300));
+                assertEquals("Saving the playing preview started another transfer", 1, transfers.get());
+                try (Cursor c = ctx.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        new String[]{"_size"}, "relative_path=? AND _display_name=?",
+                        new String[]{AudioDownload.DIRECTORY, name}, null)) {
+                    assertNotNull(c);
+                    assertTrue(c.moveToFirst());
+                    assertEquals(audio.length, c.getLong(0));
+                }
+            } finally {
+                release.countDown();
+                activity.onActivity(a -> { if (page.get() != null) page.get().close(); });
+            }
+        } finally {
+            restoreDownloads(previous);
+            ctx.getContentResolver().delete(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    "relative_path=? AND _display_name=?", new String[]{AudioDownload.DIRECTORY, name});
+            AudioDownload.clean(fixture.toPath());
+        }
+    }
     @Test public void discoverQueuesShowsRealProgressAndRetriesFromHistory() throws Exception {
         String previous = resetDownloads();
         YouTube.Video first = new YouTube.Video("one", "First transfer", "", "");
         YouTube.Video second = new YouTube.Video("two", "Second transfer", "", "");
+        CountDownLatch report = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         List<String> calls = new CopyOnWriteArrayList<>();
         AtomicReference<DiscoverPage> page = new AtomicReference<>();
@@ -430,6 +544,7 @@ public class DeviceTest {
                     page.set(new DiscoverPage(a, ui, search, (app, work, options, progress) -> {
                         String url = options.get(options.size() - 1);
                         calls.add(url);
+                        if (!report.await(45, TimeUnit.SECONDS)) throw new java.io.IOException("Fixture timeout");
                         progress.accept(375);
                         if (!release.await(60, TimeUnit.SECONDS)) throw new java.io.IOException("Fixture timeout");
                         throw new java.io.IOException("Fixture offline");
@@ -443,10 +558,36 @@ public class DeviceTest {
                 find(By.desc("Loading preview First transfer"));
                 find(By.desc("Download First transfer")).click();
                 find(By.desc("Downloading First transfer"));
+                activity.onActivity(a -> {
+                    View row = firstView(root.get(), ListView.class).getChildAt(0);
+                    assertEquals("One spinner for a shared preview and download", 1,
+                            countShown(row, v -> v instanceof ProgressBar bar && bar.isIndeterminate()));
+                    DownloadButton button = firstView(row, DownloadButton.class);
+                    ProgressBar ring = firstView(button, ProgressBar.class);
+                    assertTrue(ring.isShown() && !ring.isIndeterminate());
+                    assertEquals(0, ring.getProgress());
+                    assertFalse(firstView(button, ImageView.class).isShown());
+                });
+                find(By.desc("Close preview First transfer")).click();
+                await("Closing the preview should move the spinner to the active download", () -> onMain(() ->
+                        firstView(firstView(root.get(), DownloadButton.class), ProgressBar.class).isIndeterminate()));
+                onMain(() -> {
+                    DownloadButton button = firstView(root.get(), DownloadButton.class);
+                    ProgressBar ring = firstView(button, ProgressBar.class);
+                    assertTrue(ring.isShown() && ring.isIndeterminate());
+                    assertFalse("Download arrow overlaps spinner", firstView(button, ImageView.class).isShown());
+                    return null;
+                });
+                find(By.text("First transfer")).click();
+                find(By.desc("Loading preview First transfer"));
+                assertEquals(1, (int) onMain(() -> countShown(firstView(root.get(), ListView.class).getChildAt(0),
+                        v -> v instanceof ProgressBar bar && bar.isIndeterminate())));
+                report.countDown();
                 await("Expected ring filled to 37.5%", () -> onMain(() -> {
                     DownloadButton button = firstView(root.get(), DownloadButton.class);
                     ProgressBar ring = firstView(button, ProgressBar.class);
-                    return ring.isShown() && !ring.isIndeterminate() && ring.getProgressDrawable().getLevel() == 3750;
+                    return ring.isShown() && !ring.isIndeterminate() && ring.getProgressDrawable().getLevel() == 3750
+                            && !firstView(button, ImageView.class).isShown();
                 }));
                 find(By.desc("Download Second transfer")).click();
                 find(By.desc("Queued Second transfer"));
@@ -475,6 +616,7 @@ public class DeviceTest {
                 find(By.text("Clear finished")).click();
                 find(By.text("No recent downloads."));
             } finally {
+                report.countDown();
                 release.countDown();
                 activity.onActivity(a -> { if (page.get() != null) page.get().close(); });
             }

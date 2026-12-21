@@ -11,7 +11,7 @@ import android.graphics.drawable.Drawable;
 final class Glyph extends Drawable {
     enum Mark { PLAY, PAUSE, PREVIOUS, NEXT, BACK_10, FORWARD_10, SHUFFLE, REPEAT, REPEAT_ONE, DOWN,
         DOWNLOAD, DOWNLOAD_RING, QUEUED, SAVED, HISTORY, CLOSE, SEARCH, FOLDER, REFRESH, MORE,
-        FORWARD, ARTIST, ALBUM, PLAYLIST, LIBRARY, DISCOVER, WAVE }
+        FORWARD, ARTIST, ALBUM, PLAYLIST, LIBRARY, DISCOVER, WAVE, OPEN_VIDEO }
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final int size;
@@ -59,6 +59,14 @@ final class Glyph extends Drawable {
         pen.setColor(color); pen.setStyle(Paint.Style.FILL);
         switch (mark) {
             case PLAY -> play(c, 6, 3.5f, 14.5f, 17);
+            case OPEN_VIDEO -> {
+                play(c, 7, 10, 6, 7);
+                pen.setStyle(Paint.Style.STROKE);
+                path.rewind(); path.moveTo(12, 6); path.lineTo(5, 6); path.quadTo(2, 6, 2, 9);
+                path.lineTo(2, 18); path.quadTo(2, 21, 5, 21); path.lineTo(16, 21);
+                path.quadTo(19, 21, 19, 18); path.lineTo(19, 13); c.drawPath(path, pen);
+                line(c, 14, 10, 22, 2); line(c, 15, 2, 22, 2, 22, 9);
+            }
             case PAUSE -> {
                 c.drawRoundRect(5, 4, 10.1f, 20, 1, 1, pen);
                 c.drawRoundRect(13.9f, 4, 19, 20, 1, 1, pen);

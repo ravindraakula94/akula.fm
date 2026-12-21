@@ -42,6 +42,22 @@ Gradle tasks defined in [app/build.gradle](../app/build.gradle):
 - `releaseDependencySources` writes `app/build/distributions/dependency-sources.zip`
   with the source JARs of the release runtime dependencies.
 
+### Private Preview drafts (Windows)
+
+After building and testing the debug APK, run the first command to prepare
+`build\distributions\v<versionName>\akula.fm-<versionName>.apk` locally.
+The script reads Gradle's debug metadata and reuses an existing copy only
+if it matches the built APK.
+
+```powershell
+.\scripts\New-Preview.ps1
+.\scripts\New-Preview.ps1 -Upload -Notes 'Private phone test.'
+```
+
+Only `-Upload` uses the authenticated GitHub CLI. It attaches **only the APK**
+to a draft prerelease in this repository, never marked latest. Keep it a
+draft; public releases require the [corresponding source](#license-and-corresponding-source).
+
 ## UI feature checklist
 
 The screen-by-screen inventory of the app's current features, with IDs such as
@@ -116,18 +132,26 @@ as album titles just because a file was stored there.
 ### Discover
 
 Search YouTube directly without an API key. Each result shows its thumbnail
-with the video's length, then its title, channel and view count. Tap a result
-to prepare the full audio file and cover in private cache. The tile expands
-with a loading spinner, play/pause, ten-second skips, a slider and close.
+with the video's length, then its title, channel and view count. The icon at
+the top right of the thumbnail opens Android's chooser for the watch link.
+Tap elsewhere on the result to expand play/pause, ten-second skips, a slider
+with elapsed and total time, and close. Only the play button spins while loading.
 Open tiles retain separate positions and share one foreground player, separate
 from the library queue. Closing a tile releases its temporary file unless a
 save needs it. Leaving Discover, starting a new search, backgrounding the app
 or resuming local playback closes all tiles.
 
+Media3 reads growing M4A and WebM files from the same transfer as a save.
+The reader waits at the current end of the file until more bytes arrive or
+the transfer ends. Its open descriptor stays valid across renames and remuxes.
+Other formats and files with late indexes may need the full download; playback
+does not have to wait for cover retrieval or tagging.
+
 Tap an arrow to queue a save. A pending or ready preview is reused, so saving
 a ready song requires only local publication to MediaStore. Other transfers
-run in queue order. The ring uses reported bytes and the total or estimated
-total, remaining indeterminate when neither is known. Only a successful
+run in queue order. The ring replaces the arrow and uses reported bytes and
+the total or estimated total. With no total it spins, except when play is
+already spinning in the same tile; then the ring stays empty. Only a successful
 publication changes it to a checkmark. **Recent downloads** shows unfinished
 requests and the last 20 outcomes, including errors and retry actions.
 The app sends that video's
@@ -159,8 +183,9 @@ The instrumented tests are in
 on a connected emulator or device with
 `.\gradlew.bat :app:connectedDebugAndroidTest`.
 
-The Android device tests exercise inline playback and seeking with a local
-fixture. Replayed network responses test preview stream selection and the
+The Android device tests exercise inline playback, timing, seeking, the
+thumbnail chooser and saving with a transfer held at 25%. Replayed network
+responses test preview stream selection and the
 download button through the real YouTube extractor, best-audio selection and
 MediaStore.
 They also test the embedded downloader on a real HTTPS download of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),

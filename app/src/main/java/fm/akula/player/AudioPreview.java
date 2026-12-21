@@ -4,7 +4,6 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.media3.common.AudioAttributes;
-import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import java.util.HashMap;
@@ -88,7 +87,7 @@ final class AudioPreview implements Player.Listener {
                 .setHandleAudioBecomingNoisy(true)
                 .build();
         player.addListener(this);
-        player.setMediaItem(MediaItem.fromUri(tile.audio), tile.position);
+        downloads.setPreviewSource(player, tile.audio, tile.position);
         player.prepare();
         player.play();
         refresh.run();

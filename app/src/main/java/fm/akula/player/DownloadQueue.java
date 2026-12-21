@@ -7,6 +7,10 @@ import android.net.Uri;
 import android.util.Log;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.annotation.OptIn;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.ExoPlayer;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -38,6 +42,7 @@ final class DownloadQueue {
         int generation;
         Future<?> task;
         Consumer<Uri> preview;
+        PreviewStream stream;
         AudioDownload.Prepared audio;
         Uri saved;
 
@@ -79,7 +84,19 @@ final class DownloadQueue {
         job.preview = ready;
         if (job.saved != null) ready.accept(job.saved);
         else if (job.audio != null) ready.accept(Uri.fromFile(job.audio.file()));
+        else if (job.stream != null) ready.accept(job.stream.uri());
         else if (!job.pending()) prepare(job);
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    void setPreviewSource(ExoPlayer player, Uri uri, long position) {
+        for (Job job : jobs.values()) {
+            if (job.stream == null || !job.stream.uri().equals(uri)) continue;
+            if (job.audio == null) player.setMediaSource(job.stream.source(), position);
+            else player.setMediaItem(MediaItem.fromUri(Uri.fromFile(job.audio.file())), position);
+            return;
+        }
+        player.setMediaItem(MediaItem.fromUri(uri), position);
     }
 
     void save(YouTube.Video video) {
@@ -115,23 +132,29 @@ final class DownloadQueue {
         Bitmap listed = thumbnail.apply(job.video);
         job.progress = -1;
         int ticket = ++job.generation;
+        PreviewStream stream = new PreviewStream(source -> ctx.runOnUiThread(() -> {
+            if (closed || ticket != job.generation) return;
+            job.stream = source;
+            if (job.preview != null) job.preview.accept(source.uri());
+        }));
         job.task = transfers.submit(() -> {
             try {
                 AudioDownload.Prepared audio = AudioDownload.prepare(ctx, URI.create(job.video.url()), engine,
                         () -> Artwork.cover(job.video, listed), value -> ctx.runOnUiThread(() -> {
                             if (ticket == job.generation) progress(job, value);
-                        }));
+                        }), stream);
                 ctx.runOnUiThread(() -> {
                     if (closed || ticket != job.generation) { audio.close(); return; }
                     job.task = null;
                     job.audio = audio;
-                    if (job.preview != null) job.preview.accept(Uri.fromFile(audio.file()));
+                    if (job.preview != null && job.stream == null) job.preview.accept(Uri.fromFile(audio.file()));
                     if (job.state == State.ACTIVE) publish(job);
                 });
             } catch (IOException | SecurityException | IllegalStateException e) {
                 ctx.runOnUiThread(() -> {
                     if (closed || ticket != job.generation) return;
                     job.task = null;
+                    job.stream = null;
                     if (job.state == State.ACTIVE) failed(job, e.getMessage());
                     else ctx.message("Preview unavailable: " + e.getMessage());
                     if (job.preview != null) job.preview.accept(null);
@@ -148,7 +171,7 @@ final class DownloadQueue {
         if (job.state != State.ACTIVE) return;
         refresh.run();
         DownloadButton button = buttons.get(job);
-        if (button != null) button.bind(job.video, status(job.video.id()));
+        if (button != null) button.bind(job.video, status(job.video.id()), false);
     }
 
     private void publish(Job job) {
@@ -199,6 +222,7 @@ final class DownloadQueue {
         if (job == null) return;
         job.preview = null;
         if (job.pending()) return;
+        job.stream = null;
         if (job.task != null) { job.generation++; job.task.cancel(true); job.task = null; }
         if (job.audio != null) { files.execute(job.audio::close); job.audio = null; }
         if (job.state == null) jobs.remove(id);
@@ -262,7 +286,7 @@ final class DownloadQueue {
         names.addView(ui.text(label, 13, Ui.SOFT));
         ui.grow(row, names);
         DownloadButton button = new DownloadButton(ui, this::save);
-        button.bind(job.video, status(job.video.id()));
+        button.bind(job.video, status(job.video.id()), false);
         buttons.put(job, button);
         row.addView(button, ui.dp(48), ui.dp(48));
         block.addView(row);

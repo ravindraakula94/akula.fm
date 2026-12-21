@@ -175,12 +175,15 @@ If a song's file is missing, removed or hidden, the playlist shows
 2. Type a song, artist or album and tap **Search**.
 3. Each result shows the video's thumbnail and length, its title, its channel
    and how many views it has.
-4. Tap a result to open its audio controls. The play button spins while the
-   song loads. Drag the slider or skip 10 seconds either way. Open more
-   results to compare them: each remembers its position and only one plays.
+4. Tap a result to preview its audio. The play button spins while it buffers.
+   Drag the slider or skip 10 seconds either way. The times below the slider
+   show your position and the song's length. Open more results to compare
+   them: each remembers its position and only one plays. To open the video
+   instead, tap the top-right icon on the thumbnail and choose an app.
 5. Tap a download arrow to save a song to `Music/akula.fm`. You can queue
-   several songs without previewing them first. A clock means queued, a ring
-   fills as the audio arrives, and a checkmark means the song is in **Library**.
+   several songs without previewing them first. A clock means queued. A ring
+   replaces the arrow as the audio arrives, and a checkmark means the song
+   is in **Library**.
 6. Tap the history icon beside **Discover** to see **Recent downloads**.
    It shows the queue, saved filenames and errors, even after another search.
    Tap the retry arrow to try a failed song again. **Clear finished** removes
@@ -190,9 +193,10 @@ Good to know:
 
 - You don't need a YouTube account or any setup.
 - Discover doesn't accept links. Search by song, artist or album instead.
-- Previewing loads the entire song into temporary storage before playback.
-  This uses the same data as downloading it. Saving an open preview reuses
-  that file, including any transfer still in progress.
+- Playback starts as soon as there's enough playable audio. Some formats
+  need the complete file first. Seeking ahead of the download can pause
+  playback while it catches up. An open preview continues loading the full
+  song into temporary storage. Saving reuses that transfer, even mid-song.
 - Previews pause your library music without replacing the play queue.
   **X** closes one preview. A new search, leaving Discover, backgrounding
   the app or resuming library playback closes all previews.

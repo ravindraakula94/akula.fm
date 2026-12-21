@@ -39,17 +39,22 @@ final class AudioDownload {
         private final String mime;
         private final Artwork.Cover cover;
         private final boolean embedded;
+        private final PreviewStream stream;
 
-        private Prepared(File file, String mime, Artwork.Cover cover, boolean embedded) {
+        private Prepared(File file, String mime, Artwork.Cover cover, boolean embedded, PreviewStream stream) {
             this.file = file;
             this.mime = mime;
             this.cover = cover;
             this.embedded = embedded;
+            this.stream = stream;
         }
 
         File file() { return file; }
 
-        @Override public void close() { discard(file.getParentFile()); }
+        @Override public void close() {
+            if (stream != null) stream.close();
+            discard(file.getParentFile());
+        }
     }
 
     static Saved save(Context context, URI link, Engine engine, CoverSource source) throws IOException, InterruptedException {
@@ -60,6 +65,11 @@ final class AudioDownload {
 
     static Prepared prepare(Context context, URI link, Engine engine, CoverSource source, IntConsumer progress)
             throws IOException, InterruptedException {
+        return prepare(context, link, engine, source, progress, null);
+    }
+
+    static Prepared prepare(Context context, URI link, Engine engine, CoverSource source, IntConsumer progress,
+                            PreviewStream stream) throws IOException, InterruptedException {
         Context app = context.getApplicationContext();
         File work = Files.createTempDirectory(app.getCacheDir().toPath(), "audio-import-").toFile();
         boolean ready = false;
@@ -69,7 +79,10 @@ final class AudioDownload {
                     "--socket-timeout", "20", "--retries", "3", "--fragment-retries", "3",
                     "--extract-audio", "--audio-format", "best", "-o",
                     new File(work, "%(title).120B.%(ext)s").getAbsolutePath(), "--", link.toASCIIString()));
-            engine.run(app, work, request, progress);
+            engine.run(app, work, request, value -> {
+                if (stream != null) stream.progress(work);
+                progress.accept(value);
+            });
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
             // Keep only the output, not the unpacked runtime, archives or logs, during playback.
             File[] directories = work.listFiles(File::isDirectory);
@@ -89,6 +102,7 @@ final class AudioDownload {
                 case "wav" -> "audio/wav";
                 default -> throw new IOException("The extractor did not return a supported audio file.");
             };
+            if (stream != null) stream.finish(files[0]);
             Artwork.Cover cover = null;
             boolean embedded = false;
             try { if (source != null) cover = source.fetch(); }
@@ -98,11 +112,14 @@ final class AudioDownload {
                 catch (IOException | RuntimeException e) { Log.w("AkulaDownload", "Could not embed the cover", e); }
             }
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
-            Prepared prepared = new Prepared(files[0], mime, cover, embedded);
+            Prepared prepared = new Prepared(files[0], mime, cover, embedded, stream);
             ready = true;
             return prepared;
         } finally {
-            if (!ready) discard(work);
+            if (!ready) {
+                if (stream != null) stream.close();
+                discard(work);
+            }
         }
     }
 

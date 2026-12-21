@@ -98,10 +98,10 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 
 - [ ] `DISC-01` Type a YouTube search and submit it with **Search** or the keyboard search action, with no API key setup.
 - [ ] `DISC-02` Show searching status, result counts, no-result messages and search errors; flag empty input or a pasted link in the field.
-- [ ] `DISC-03` Show each result's wide thumbnail with the video's length, then its title, channel and view count; use a placeholder when the image is unavailable.
-- [ ] `DISC-04` Open multiple previews below their own results. Show a spinner until ready; play/pause, seek, skip ten seconds either way or close without text labels. Switching pauses the first and preserves each position.
+- [ ] `DISC-03` Show each result's wide thumbnail with the video's length, then its title, channel and view count; use a placeholder when the image is unavailable. The top-right thumbnail icon opens Android's app chooser for that video without starting a preview or download.
+- [ ] `DISC-04` Open multiple previews below their own results. Show one spinner on play while buffering. Start playback of progressive audio before the download finishes. Elapsed and total time update when playing, dragging the slider or skipping ten seconds either way. Switching pauses the first and preserves each position.
 - [ ] `DISC-05` Preview pauses local playback without replacing the queue. Close, leave Discover, background the app, search again or resume local music to stop the preview.
-- [ ] `DISC-06` Queue saves with the independent arrow. A clock, proportional ring (indeterminate for unknown totals), checkmark or retry icon stays with the result through scrolling. No percentage, banner or status line. Reuse preview work without a second transfer.
+- [ ] `DISC-06` Queue saves with the independent arrow. Replace it with a clock, proportional ring, checkmark or retry icon through scrolling and in Recent downloads. Never show the arrow under the ring. With no total, spin on the download unless play is already spinning in that tile. Check this when opening and closing an active download's preview. No percentage, banner or status line. Reuse preview work without a second transfer.
 - [ ] `DISC-07` Discover only searches. A pasted YouTube or web link isn't searched, opened or downloaded; the field asks for a song, artist or album instead.
 - [ ] `DISC-08` Open **Recent downloads** beside Discover to view active and queued work, saved filenames and failures after another search. Retry failed or interrupted saves. Clear finished entries without deleting tracks or cancelling pending work.
 - [ ] `DISC-09` On success, refresh Library so the song saved to `Music/akula.fm` can be played.

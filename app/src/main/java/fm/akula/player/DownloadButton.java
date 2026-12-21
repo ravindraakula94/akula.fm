@@ -37,7 +37,7 @@ final class DownloadButton extends FrameLayout {
 
     @Override public CharSequence getAccessibilityClassName() { return ImageButton.class.getName(); }
 
-    void bind(YouTube.Video video, DownloadQueue.Status status) {
+    void bind(YouTube.Video video, DownloadQueue.Status status, boolean previewLoading) {
         DownloadQueue.State next = status == null ? null : status.state();
         if (this.video != video || state != next) {
             this.video = video;
@@ -45,7 +45,7 @@ final class DownloadButton extends FrameLayout {
             if (state == null) show(Glyph.Mark.DOWNLOAD, "Download ", true);
             else switch (state) {
                 case QUEUED -> show(Glyph.Mark.QUEUED, "Queued ", false);
-                case ACTIVE -> show(Glyph.Mark.DOWNLOAD, "Downloading ", false);
+                case ACTIVE -> show(null, "Downloading ", false);
                 case SAVED -> show(Glyph.Mark.SAVED, "Saved ", false);
                 case FAILED -> show(Glyph.Mark.REFRESH, "Retry ", true);
             }
@@ -54,13 +54,15 @@ final class DownloadButton extends FrameLayout {
             if (!active) ring.setIndeterminate(false);
         }
         if (state == DownloadQueue.State.ACTIVE) {
-            ring.setIndeterminate(status.progress() < 0);
-            if (status.progress() >= 0) ring.setProgress(status.progress());
+            // The play control already spins while buffering this same transfer.
+            ring.setIndeterminate(status.progress() < 0 && !previewLoading);
+            if (!ring.isIndeterminate()) ring.setProgress(Math.max(0, status.progress()));
         }
     }
 
     private void show(Glyph.Mark mark, String action, boolean enabled) {
-        ((Glyph) icon.getDrawable()).set(mark, Ui.MINT);
+        icon.setVisibility(mark == null ? INVISIBLE : VISIBLE);
+        if (mark != null) ((Glyph) icon.getDrawable()).set(mark, Ui.MINT);
         setContentDescription(action + video.title());
         setEnabled(enabled);
     }
