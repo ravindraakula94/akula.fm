@@ -147,6 +147,7 @@ final class PlayerBar implements Player.Listener {
             try {
                 controller = request.get();
                 controller.addListener(this);
+                if (controller.getPlayWhenReady()) ctx.stopPreview();
                 connectionStatus = "Select a track from your library";
             } catch (ExecutionException e) {
                 connectionStatus = "Player unavailable: " + e.getCause().getMessage();
@@ -201,6 +202,12 @@ final class PlayerBar implements Player.Listener {
             controller.play();
         }
     }
+    void pauseForPreview() {
+        if (controller != null && controller.getPlayWhenReady()) controller.pause();
+    }
+    @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        if (playWhenReady) ctx.stopPreview();
+    }
     @Override public void onEvents(Player player, Player.Events events) { update(); }
     @Override public void onPlayerError(PlaybackException e) {
         message("Can't play this file: " + e.getErrorCodeName());
@@ -236,7 +243,7 @@ final class PlayerBar implements Player.Listener {
         if (!TextUtils.equals(description, ViewCompat.getStateDescription(summary)))
             ViewCompat.setStateDescription(summary, description);
         summary.setEnabled(has);
-        artwork.select(has ? current.mediaId : "");
+        artwork.select(resolved != null ? resolved.uri().toString() : has ? current.mediaId : "");
         Glyph.Mark playMark = playText.equals("Pause") ? Glyph.Mark.PAUSE : Glyph.Mark.PLAY;
         ui.iconState(miniPlay, playMark, playText, Ui.INK, has);
         if (dialog == null) return;

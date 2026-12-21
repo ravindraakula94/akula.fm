@@ -21,27 +21,70 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntConsumer;
 
 final class AudioDownload {
     static final String DIRECTORY = Environment.DIRECTORY_MUSIC + "/akula.fm/";
 
     interface Engine {
-        void run(Context app, File work, List<String> request) throws IOException, InterruptedException;
+        void run(Context app, File work, List<String> options, IntConsumer progress) throws IOException, InterruptedException;
     }
     interface CoverSource { Artwork.Cover fetch() throws IOException; }
     /** A published track and the cover found for it, which is inside the file when {@code embedded}. */
     record Saved(String name, Uri uri, Artwork.Cover cover, boolean embedded) {}
 
+    /** Owns the private playback file until closed, even after publication. */
+    static final class Prepared implements AutoCloseable {
+        private final File file;
+        private final String mime;
+        private final Artwork.Cover cover;
+        private final boolean embedded;
+        private final PreviewStream stream;
+
+        private Prepared(File file, String mime, Artwork.Cover cover, boolean embedded, PreviewStream stream) {
+            this.file = file;
+            this.mime = mime;
+            this.cover = cover;
+            this.embedded = embedded;
+            this.stream = stream;
+        }
+
+        File file() { return file; }
+
+        @Override public void close() {
+            if (stream != null) stream.close();
+            discard(file.getParentFile());
+        }
+    }
+
     static Saved save(Context context, URI link, Engine engine, CoverSource source) throws IOException, InterruptedException {
+        try (Prepared prepared = prepare(context, link, engine, source, ignored -> {}, null, false)) {
+            return publish(context, prepared);
+        }
+    }
+
+    static Prepared prepare(Context context, URI link, Engine engine, CoverSource source, IntConsumer progress,
+                            PreviewStream stream, boolean preview) throws IOException, InterruptedException {
         Context app = context.getApplicationContext();
         File work = Files.createTempDirectory(app.getCacheDir().toPath(), "audio-import-").toFile();
+        boolean ready = false;
         try {
             List<String> request = new ArrayList<>(audioOptions());
-            request.addAll(Arrays.asList("--no-playlist", "--no-progress", "--use-extractors", "youtube,generic", "--check-formats",
+            // For previews, let yt-dlp probe only formats it marks as needing a test request.
+            if (!preview) request.add("--check-formats");
+            request.addAll(Arrays.asList("--no-playlist", "--use-extractors", "youtube,generic",
                     "--socket-timeout", "20", "--retries", "3", "--fragment-retries", "3",
                     "--extract-audio", "--audio-format", "best", "-o",
                     new File(work, "%(title).120B.%(ext)s").getAbsolutePath(), "--", link.toASCIIString()));
-            engine.run(app, work, request);
+            engine.run(app, work, request, value -> {
+                if (stream != null) stream.progress(work);
+                progress.accept(value);
+            });
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
+            // Keep only the output, not the unpacked runtime, archives or logs, during playback.
+            File[] directories = work.listFiles(File::isDirectory);
+            if (directories == null) throw new IOException("Could not read the download directory.");
+            for (File directory : directories) clean(directory.toPath());
             File[] files = work.listFiles(File::isFile);
             if (files == null || files.length != 1 || files[0].length() == 0)
                 throw new IOException("The link did not produce a single audio file.");
@@ -56,6 +99,7 @@ final class AudioDownload {
                 case "wav" -> "audio/wav";
                 default -> throw new IOException("The extractor did not return a supported audio file.");
             };
+            if (stream != null) stream.finish(files[0]);
             Artwork.Cover cover = null;
             boolean embedded = false;
             try { if (source != null) cover = source.fetch(); }
@@ -65,15 +109,24 @@ final class AudioDownload {
                 catch (IOException | RuntimeException e) { Log.w("AkulaDownload", "Could not embed the cover", e); }
             }
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
-            return publish(app.getContentResolver(), files[0], mime, cover, embedded);
+            Prepared prepared = new Prepared(files[0], mime, cover, embedded, stream);
+            ready = true;
+            return prepared;
         } finally {
-            try { clean(work.toPath()); }
-            catch (IOException e) { Log.w("AkulaDownload", "Could not clean temporary download files", e); }
+            if (!ready) {
+                if (stream != null) stream.close();
+                discard(work);
+            }
         }
     }
 
     static List<String> audioOptions() {
         return Arrays.asList("-f", "bestaudio/best", "-S", "abr,asr", "--audio-quality", "0");
+    }
+
+    private static void discard(File work) {
+        try { if (work.exists()) clean(work.toPath()); }
+        catch (IOException | RuntimeException e) { Log.w("AkulaDownload", "Could not clean temporary download files", e); }
     }
 
     static void clean(Path work) throws IOException {
@@ -90,11 +143,13 @@ final class AudioDownload {
         });
     }
 
-    private static Saved publish(ContentResolver resolver, File file, String mime, Artwork.Cover cover, boolean embedded)
-            throws IOException, InterruptedException {
+    static Saved publish(Context context, Prepared prepared) throws IOException, InterruptedException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
+        ContentResolver resolver = context.getApplicationContext().getContentResolver();
+        File file = prepared.file();
         ContentValues values = new ContentValues();
         values.put(Media.DISPLAY_NAME, file.getName());
-        values.put(Media.MIME_TYPE, mime);
+        values.put(Media.MIME_TYPE, prepared.mime);
         values.put(Media.RELATIVE_PATH, DIRECTORY);
         values.put(Media.IS_PENDING, 1);
         Uri collection = Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
@@ -117,7 +172,7 @@ final class AudioDownload {
             values.put(Media.IS_PENDING, 0);
             if (resolver.update(row, values, null, null) != 1) throw new IOException("Android could not publish the music file.");
             published = true;
-            return new Saved(displayName, track, cover, embedded);
+            return new Saved(displayName, track, prepared.cover, prepared.embedded);
         } finally {
             if (!published && resolver.delete(row, null, null) != 1)
                 Log.w("AkulaDownload", "Could not remove the pending media entry");

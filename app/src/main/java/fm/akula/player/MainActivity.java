@@ -17,10 +17,13 @@ import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.OperationCanceledException;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -34,6 +37,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.Lifecycle;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -84,16 +88,18 @@ public final class MainActivity extends ComponentActivity {
     private final Runnable republishCredits = this::applyLastScan;
     private boolean creditsDirty;
     private String lookupWarning = "";
+    private LinearLayout root;
+    private FrameLayout content;
+    private final LinearLayout[] pages = new LinearLayout[DESTINATIONS.length];
     private final View[] screens = new View[DESTINATIONS.length];
     private final Button[] tabs = new Button[DESTINATIONS.length];
     private int tab;
     /** A confirmed delete; {@code uris} starts with the track URI, then any folder URIs that alias it. */
     private record Deletion(Uri uri, String title, ArrayList<String> uris) {}
     private Deletion pendingDelete;
-    private record CoverRequest(Track track, Track rawTrack, Track shownTrack, String recordingId,
-                                Library.Source before, Artwork.Cover cover,
-                                Consumer<CoverEmbedder.Outcome> callback) {}
-    private CoverRequest pendingCover;
+    private PendingCovers covers;
+    private String pendingCover;
+    private Consumer<CoverEmbedder.Outcome> coverCallback;
     private final OnBackPressedCallback backCallback = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() {
             if (tab == 0) library.back(); else playlists.back();
@@ -104,6 +110,7 @@ public final class MainActivity extends ComponentActivity {
         super.onCreate(state);
         getOnBackPressedDispatcher().addCallback(this, backCallback);
         prefs = getSharedPreferences("library", MODE_PRIVATE);
+        covers = PendingCovers.attach(this);
         ui = new Ui(this);
         hidden = new HiddenTracks(this);
         exclusions = new Exclusions(this);
@@ -112,7 +119,7 @@ public final class MainActivity extends ComponentActivity {
                 this::lookupFailed, track -> AutoLyrics.diagnose(getApplicationContext(), lyricQuery(track)));
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         boolean compact = ui.shortLandscape();
-        LinearLayout root = ui.col();
+        root = ui.col();
         root.setBackgroundColor(Ui.BG);
         root.setFocusableInTouchMode(true);
         LinearLayout brand = ui.row();
@@ -127,9 +134,8 @@ public final class MainActivity extends ComponentActivity {
         brand.addView(local);
         brand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.addView(brand);
-        FrameLayout content = new FrameLayout(this);
+        content = new FrameLayout(this);
         ui.fill(root, content);
-        LinearLayout[] pages = new LinearLayout[screens.length];
         for (int i = 0; i < pages.length; i++) {
             pages[i] = ui.col();
             ui.pad(pages[i], compact ? 12 : 16, compact ? 2 : 4);
@@ -180,6 +186,7 @@ public final class MainActivity extends ComponentActivity {
             library.restore(state.getInt("mode"), state.getString("group", ""), state.getString("filter", ""));
             playlists.id = state.getLong("playlist", -1);
             playlists.name = state.getString("playlistName", "");
+            pendingCover = state.getString("coverRequest");
             ArrayList<String> uris = state.getStringArrayList("deleteUris");
             if (uris != null && !uris.isEmpty())
                 pendingDelete = new Deletion(Uri.parse(uris.get(0)), state.getString("deleteTitle", ""), uris);
@@ -188,15 +195,28 @@ public final class MainActivity extends ComponentActivity {
         root.requestFocus();
     }
     private void show(int n) {
+        if (tab == 2 && n != 2) stopPreview();
+        if (tab != n && root.isAttachedToWindow()) {
+            // A touch that began on the outgoing page must not finish on its hidden editor.
+            long now = SystemClock.uptimeMillis();
+            MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            try { content.dispatchTouchEvent(cancel); }
+            finally { cancel.recycle(); }
+            // Hiding the IME alone leaves its previous input connection active.
+            if (screens[tab].hasFocus() || getCurrentFocus() == null) root.requestFocus();
+        }
         View focus = getCurrentFocus();
         if (focus != null) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(), 0);
         tab = n;
         for (int i = 0; i < screens.length; i++) {
+            pages[i].setDescendantFocusability(i == n
+                    ? ViewGroup.FOCUS_BEFORE_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             screens[i].setVisibility(i == n ? View.VISIBLE : View.GONE);
             tabs[i].setSelected(i == n);
         }
         if (n == 0) library.render();
         if (n == 1) playlists.refresh();
+        if (n == 2) DownloaderRuntime.warmUp(getApplicationContext());
         syncBack();
     }
     /** Opens Discover and searches for more songs by a library artist or from an album. */
@@ -204,6 +224,7 @@ public final class MainActivity extends ComponentActivity {
         discover.search(q);
         show(2);
     }
+    void stopPreview() { discover.stopPreview(); }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("tab", tab);
@@ -213,6 +234,7 @@ public final class MainActivity extends ComponentActivity {
         state.putLong("playlist", playlists.id);
         state.putString("playlistName", playlists.name);
         state.putString("discover", discover.query());
+        state.putString("coverRequest", pendingCover);
         if (pendingDelete != null) {
             state.putStringArrayList("deleteUris", pendingDelete.uris());
             state.putString("deleteTitle", pendingDelete.title());
@@ -227,6 +249,7 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onResume() { super.onResume(); observe(); refresh(); }
     @Override protected void onStop() {
         started = false;
+        stopPreview();
         unobserve();
         main.removeCallbacks(debouncedScan);
         main.removeCallbacks(folderPoll);
@@ -239,7 +262,7 @@ public final class MainActivity extends ComponentActivity {
         super.onStop();
     }
     @Override protected void onDestroy() {
-        pendingCover = null;
+        PendingCovers.detach(this);
         autoLibrary.close();
         discover.close();
         player.artwork.close();
@@ -360,7 +383,7 @@ public final class MainActivity extends ComponentActivity {
         new TrackDetailsDialog(this, ui, credits, autoLibrary).show(track);
     }
     void embedTrackCover(Track track, Artwork.Cover cover, Consumer<CoverEmbedder.Outcome> callback) {
-        if (track == null || cover == null) {
+        if (track == null || (cover == null && !PendingCovers.has(this, track.uri()))) {
             CoverEmbedder.Outcome failed = new CoverEmbedder.Outcome(
                     CoverEmbedder.Status.FAILED, "Could not embed cover: missing track or image.",
                     null, null, null, Collections.singletonList("Missing track or cover data."));
@@ -371,13 +394,13 @@ public final class MainActivity extends ComponentActivity {
         String uriKey = track.uri().toString();
         Library.Scan rawScan = lastRawScan;
         Track rawTrack = rawScan == null ? null : rawScan.byUri().get(uriKey);
-        Library.Source before = rawTrack == null ? null : rawScan.info(rawTrack).source();
+        Library.Info info = rawTrack == null ? null : rawScan.info(rawTrack);
         TrackCredits.State state = credits.state(track);
         if (rawTrack == null && state != null) {
             rawTrack = state.raw();
-            before = state.rawInfo().source();
+            info = state.rawInfo();
         }
-        if (rawTrack == null || before == null) {
+        if (rawTrack == null || info == null) {
             CoverEmbedder.Outcome failed = new CoverEmbedder.Outcome(
                     CoverEmbedder.Status.FAILED, "Track metadata is unavailable. Try again in a moment.",
                     null, null, null, Collections.singletonList("Track not found in latest library scan."));
@@ -385,61 +408,32 @@ public final class MainActivity extends ComponentActivity {
             message(failed.message());
             return;
         }
-        Track shownTrack = state != null ? state.shown() : track;
-        String recordingId = state != null ? state.shownInfo().recordingId() : credits.recordingId(track);
-        CoverRequest request = new CoverRequest(track, rawTrack, shownTrack, recordingId, before, cover, callback);
-        disk.execute(() -> runCoverEmbed(request, true));
+        covers.submit(new PendingCovers.Request(new PendingCovers.Target(rawTrack, info), cover), callback);
     }
-    private void runCoverEmbed(CoverRequest request, boolean allowConsentPrompt) {
-        CoverEmbedder.Outcome outcome = CoverEmbedder.embed(
-                this, request.track(), request.before(), request.cover(), allowConsentPrompt);
-        if (outcome.status() == CoverEmbedder.Status.EMBEDDED) {
-            if (outcome.before() != null && outcome.after() != null && !outcome.before().equals(outcome.after())) {
-                try {
-                    credits.restamp(outcome.before(), outcome.after());
-                } catch (IOException | RuntimeException e) {
-                    android.util.Log.w("AkulaCoverEdit", "Could not restamp track credits after cover embed", e);
-                }
-                try {
-                    AutoLibrary.restamp(getApplicationContext(), request.rawTrack(), outcome.before(), outcome.after(),
-                            request.recordingId(), request.shownTrack());
-                } catch (IOException | RuntimeException e) {
-                    android.util.Log.w("AkulaCoverEdit", "Could not restamp lookup state after cover embed", e);
-                }
-            }
-            main.post(() -> {
-                if (isDestroyed()) return;
-                player.artwork.saved(request.track().uri());
-                refresh();
-                message("Cover embedded in audio file");
-                if (request.callback() != null) request.callback().accept(outcome);
-            });
-            return;
-        }
+    void coverResult(PendingCovers.Request request, CoverEmbedder.Outcome outcome,
+                     Consumer<CoverEmbedder.Outcome> callback) {
+        if (callback != null) callback.accept(outcome);
         if (outcome.status() == CoverEmbedder.Status.NEEDS_CONSENT && outcome.consent() != null) {
-            main.post(() -> {
-                if (isDestroyed()) return;
-                if (request.callback() != null) request.callback().accept(outcome);
-                pendingCover = request;
+            if (pendingCover == null && getLifecycle().getCurrentState() == Lifecycle.State.RESUMED) {
+                pendingCover = request.id();
+                coverCallback = callback;
                 try {
                     startIntentSenderForResult(outcome.consent(), COVER_WRITE_REQUEST, null, 0, 0, 0);
-                } catch (IntentSender.SendIntentException e) {
+                    return;
+                } catch (IntentSender.SendIntentException | RuntimeException e) {
                     pendingCover = null;
-                    CoverEmbedder.Outcome failed = new CoverEmbedder.Outcome(
-                            CoverEmbedder.Status.FAILED, "Could not request permission to update this audio file.",
-                            null, request.before(), request.before(),
-                            Collections.singletonList("Could not launch Android write consent dialog."));
-                    if (request.callback() != null) request.callback().accept(failed);
-                    message(failed.message());
+                    coverCallback = null;
+                    covers.consent(request.id(), "Could not request permission to update this audio file.", callback);
+                    return;
                 }
-            });
+            }
+            covers.consent(request.id(), "Android write permission is required. Retry in Song details.", callback);
             return;
         }
-        main.post(() -> {
-            if (isDestroyed()) return;
-            if (request.callback() != null) request.callback().accept(outcome);
-            message(outcome.message().isEmpty() ? "Could not embed cover." : outcome.message());
-        });
+        if (outcome.status() == CoverEmbedder.Status.EMBEDDED || PendingCovers.has(this, request.target().uri()))
+            player.artwork.saved(request.target().uri());
+        if (outcome.status() == CoverEmbedder.Status.EMBEDDED) refresh();
+        if (started) message(outcome.message());
     }
     void refreshCredits() {
         if (lastRawScan != null) applyLastScan(); else refresh();
@@ -478,7 +472,10 @@ public final class MainActivity extends ComponentActivity {
         } catch (RuntimeException e) {
             done = false;
         }
-        if (done) Artwork.forget(this, uri);
+        if (done) {
+            covers.deleted(uri);
+            Artwork.forget(this, uri);
+        }
         boolean deleted = done;
         IntentSender sender = consent;
         String failure = !media && checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -558,20 +555,10 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (code == COVER_WRITE_REQUEST) {
-            CoverRequest request = pendingCover;
+            if (pendingCover != null) covers.consent(pendingCover,
+                    result == RESULT_OK ? null : "Permission to update this audio file was not granted.", coverCallback);
             pendingCover = null;
-            if (request == null) return;
-            if (result == RESULT_OK) {
-                disk.execute(() -> runCoverEmbed(request, false));
-            } else {
-                CoverEmbedder.Outcome denied = new CoverEmbedder.Outcome(
-                        CoverEmbedder.Status.FAILED,
-                        "Permission to update this audio file was not granted.",
-                        null, request.before(), request.before(),
-                        Collections.singletonList("Android write permission request was cancelled or denied."));
-                if (request.callback() != null) request.callback().accept(denied);
-                message(denied.message());
-            }
+            coverCallback = null;
             return;
         }
         if (code == DELETE_REQUEST) {
@@ -661,7 +648,10 @@ public final class MainActivity extends ComponentActivity {
             library.update(result, false);
             player.refreshMetadata();
             if (!failedCredits) autoLibrary.submit(visible, result);
-            if (!failedCredits) CoverMigration.start(this);
+            if (!failedCredits) {
+                covers.library(raw);
+                CoverMigration.start(this);
+            }
             if (failedCredits && !creditReadFailed) message(CREDIT_WARNING);
             creditReadFailed = failedCredits;
             if (rescan) { rescan = false; creditsDirty = false; refresh(); }

@@ -50,7 +50,6 @@ final class LibraryPage {
         LinearLayout header = ui.row();
         ui.grow(header, ui.heading("Library"));
         header.addView(ui.icon(Glyph.Mark.FOLDER, "Folders", 22, Ui.MINT, Color.TRANSPARENT, app::folders), ui.dp(48), ui.dp(48));
-        header.addView(ui.icon(Glyph.Mark.REFRESH, "Refresh", 20, Ui.MINT, Color.TRANSPARENT, app::refresh), ui.dp(48), ui.dp(48));
         controls.addView(header);
         ui.gap(controls, 8);
         search = ui.searchField("Filter songs, artists or albums");

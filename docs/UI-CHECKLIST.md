@@ -19,6 +19,7 @@ switch inside it. They can be reviewed independently.
 - [ ] `NAV-05` Restore the selected tab, Library filter/group, open playlist and Discover query when Android recreates the screen.
 - [ ] `NAV-06` Adapt to large text and short screens with scrolling content; in landscape Library, controls and results scroll separately.
 - [ ] `NAV-07` Give screen readers labeled controls, headings, tab positions, playback states and a defined focus order. Support keyboard or accessibility actions on the seek bar.
+- [ ] `NAV-08` Type a Library filter, dismiss the keyboard, switch to Discover and immediately tap its search field. The first keystroke belongs to Discover. Switching back or rotating the device must keep the two queries separate.
 
 ## Library: audio access and folders
 
@@ -27,7 +28,7 @@ switch inside it. They can be reviewed independently.
 - [ ] `SRC-03` **Folders** opens **Music folders**, explains which locations Android indexes, and shows the current extra folder or **None**.
 - [ ] `SRC-04` **Choose folder** opens Android's folder picker to add or replace one extra music folder, including its subfolders. The app keeps write access so songs found only in that folder can be deleted; for a folder chosen with read-only access in an earlier version, choose it again before deleting.
 - [ ] `SRC-05` **Remove folder** stops using the extra folder without deleting its audio files.
-- [ ] `SRC-06` **Refresh** rescans the library on demand.
+- [ ] `SRC-06` The Library header shows **Folders** without a manual refresh button.
 - [ ] `SRC-07` Update the list on return to the app and as media changes while it is open. A song found through both the folder and Android's index appears only once.
 - [ ] `SRC-08` **Removed recordings** in **Music folders** lists audio files hidden from the library and lets you add individual recordings or all of them back.
 - [ ] `SRC-09` **Excluded folders** in **Music folders** lists the folders that hold songs, with song counts. Songs in a checked folder or its subfolders are left out of the library and automatic lookups and show as unavailable in playlists; the files stay on the device.
@@ -46,7 +47,7 @@ switch inside it. They can be reviewed independently.
 - [ ] `LIB-09` From a song's **More options**, choose **Remove from library** to hide unwanted recordings from Songs, Artists, Albums and automatic lookups without deleting the audio file.
 - [ ] `LIB-10` From a song's **More options**, choose **Delete from device** and confirm to permanently delete its audio file. The song also leaves the play queue and every playlist. Android asks for approval first when this installation didn't save the file, for example songs from another app or from before a reinstall.
 - [ ] `LIB-11` On an open artist or album, **Find more** switches to Discover and searches YouTube for that artist, or for the album name with its credit.
-- [ ] `LIB-12` From a Library song's **More options**, open **Song details** to inspect lookup status and logs, pick a suggested Apple catalog candidate, search Apple's catalog with an editable query, edit Title/Artist/Album manually, restore file tags, retry automatic lookup, inspect lyrics logs, choose suggested/searched LRCLIB lyrics, clear manual lyrics, retry lyrics lookup, or generate YouTube thumbnail candidates by track title and embed a chosen cover directly into the audio file.
+- [ ] `LIB-12` From a Library song's **More options**, open **Song details** to inspect lookup status and logs, pick a suggested Apple catalog candidate, search Apple's catalog with an editable query, edit Title/Artist/Album manually, restore file tags, retry automatic lookup, inspect lyrics logs, choose suggested/searched LRCLIB lyrics, clear manual lyrics, retry lyrics lookup, or generate YouTube thumbnail candidates by track title and choose a cover to embed in the audio file.
 
 ## Library: automatic song info
 
@@ -94,17 +95,20 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `CARD-07` Open the sheet on artwork and reset to artwork on a track change. Refreshing an unchanged lyric does not reset its reading position.
 - [ ] `CARD-08` After an update, move covers that earlier versions kept only in private storage into their downloaded songs, keeping each song's details and saved lyrics without another lookup. A song in the play queue moves on a later launch; a file the app can't change keeps its private copy.
 
-## Discover: search and downloads
+- [ ] `CARD-09` In **Song details**, **Generate thumbnails** scrolls smoothly just far enough to reveal the first two loaded covers, or the only cover if just one loads. If they're already visible, the card stays put. Later results must not interrupt manual scrolling.
+- [ ] `CARD-10` Change the current song's cover without interrupting playback or restarting a paused track. Show the latest selection immediately, retain it across app restarts, and embed it once the player releases the song.
+
+## Discover: search, audio previews and downloads
 
 - [ ] `DISC-01` Type a YouTube search and submit it with **Search** or the keyboard search action, with no API key setup.
 - [ ] `DISC-02` Show searching status, result counts, no-result messages and search errors; flag empty input or a pasted link in the field.
-- [ ] `DISC-03` Show each result's wide thumbnail with the video's length, then its title, channel and view count; use a placeholder when the image is unavailable.
-- [ ] `DISC-04` Tap anywhere on a result to see two actions: **Open YouTube** and **Download**. Neither is a standalone button on the result row.
-- [ ] `DISC-05` **Open YouTube** hands the selected video to a compatible app or browser.
-- [ ] `DISC-06` **Download** saves the best available audio inside the app, extracting it from video when needed. No format picker, second confirmation or separate downloader app is required.
+- [ ] `DISC-03` Show each result's wide thumbnail with the video's length, then its title, channel and view count; use a placeholder when the image is unavailable. The top-right thumbnail icon opens the video in Android's default app without forcing a chooser or starting a preview or download.
+- [ ] `DISC-04` Open multiple previews below their own results. Show one spinner on play while buffering. Start playback of progressive audio before the download finishes. Elapsed and total time update when playing, dragging the slider or skipping ten seconds either way. Switching pauses the first and preserves each position.
+- [ ] `DISC-05` Preview pauses local playback without replacing the queue. Close, leave Discover, background the app, search again or resume local music to stop the preview.
+- [ ] `DISC-06` Queue saves with the independent arrow. Replace it with a clock, proportional ring, checkmark or retry icon through scrolling and in Recent downloads. Never show the arrow under the ring. With no total, spin on the download unless play is already spinning in that tile. Check this when opening and closing an active download's preview. No percentage, banner or status line. Reuse preview work without a second transfer.
 - [ ] `DISC-07` Discover only searches. A pasted YouTube or web link isn't searched, opened or downloaded; the field asks for a song, artist or album instead.
-- [ ] `DISC-08` Show download/extraction status, cancellation or failure, and a message if another download is already running.
-- [ ] `DISC-09` On success, show the saved filename and `Music/akula.fm` destination, then refresh Library so the song can be played.
+- [ ] `DISC-08` Open **Recent downloads** beside Discover to view active and queued work, saved filenames and failures after another search. Retry failed or interrupted saves. Clear finished entries without deleting tracks or cancelling pending work.
+- [ ] `DISC-09` On success, refresh Library so the song saved to `Music/akula.fm` can be played.
 
 ## Android playback surfaces
 

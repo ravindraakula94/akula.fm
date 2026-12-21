@@ -2,8 +2,8 @@
 
 akula.fm is a free music player for Android. It plays the songs saved on your
 phone, shows their covers and lyrics, and keeps your playlists. Its
-**Discover** tab searches YouTube by song, artist or album, and can save a
-result's audio straight into your library.
+**Discover** tab searches YouTube by song, artist or album. Preview the
+audio in place or save it straight into your library.
 
 There are no ads, accounts or analytics. akula.fm is a personal,
 non-commercial project, released under the GPL.
@@ -67,7 +67,7 @@ To check the file hash and the signature on a computer, follow step 3 of
   - song details you fixed and lyrics you chose
   - your extra music folder, excluded folders and exclusion patterns
   - your list of removed songs, so they show up again
-  - covers kept inside the app for files that can't hold a cover
+  - covers stored only in the app, including pending cover changes
   - your shuffle and repeat settings
 - Your audio files stay on your phone, including the songs you saved with
   Discover in `Music/akula.fm`. Covers saved inside the audio files stay too.
@@ -83,7 +83,7 @@ To check the file hash and the signature on a computer, follow step 3 of
 3. Tap the mini-player at the bottom to open **Now Playing**.
 4. To start a playlist, tap **•••** next to a song and choose **+ New playlist**.
 5. To find new music, open **Discover**, search for a song, artist or album,
-   tap a result and choose **Download**.
+   tap a result to listen, then tap its download arrow to save it.
 
 ## How to use
 
@@ -104,8 +104,7 @@ To check the file hash and the signature on a computer, follow step 3 of
   the top, or use Android's Back.
 - On an artist or album page, **Find more** searches **Discover** for more of
   their music.
-- The list updates by itself when songs are added. To rescan now, tap the
-  refresh icon (**Refresh**).
+- Library updates automatically when songs change and when you return to the app.
 - **Artists** and **Albums** only show songs that akula.fm has identified.
   Other songs stay under **Songs**. See
   [Fix a song's details, lyrics or cover](#fix-a-songs-details-lyrics-or-cover).
@@ -171,25 +170,38 @@ If a song's file is missing, removed or hidden, the playlist shows
 
 ### Find and save music with Discover
 
-| Search results | Result options |
-| :---: | :---: |
-| <img src="docs/screenshots/discover.png" width="260" alt="Discover search results with video lengths on the thumbnails and view counts under the channel names"> | <img src="docs/screenshots/discover-menu.png" width="260" alt="The options for a result: Open YouTube and Download"> |
-
 1. Open the **Discover** tab.
 2. Type a song, artist or album and tap **Search**.
 3. Each result shows the video's thumbnail and length, its title, its channel
    and how many views it has.
-4. Tap a result, then choose:
-   - **Download** to save its best available audio to `Music/akula.fm`.
-   - **Open YouTube** to watch it in the YouTube app or your browser.
-5. When the download finishes, akula.fm shows the saved file's name. The song
-   is now in your **Library**, with the video's thumbnail as its cover.
+4. Tap a result to preview its audio. The play button spins while it buffers.
+   Drag the slider or skip 10 seconds either way. The times below the slider
+   show your position and the song's length. Open more results to compare
+   them: each remembers its position and only one plays. To open the video
+   instead, tap the top-right icon on the thumbnail. Android opens the link
+   in your default app or asks you to choose one.
+5. Tap a download arrow to save a song to `Music/akula.fm`. You can queue
+   several songs without previewing them first. A clock means queued. A ring
+   replaces the arrow as the audio arrives, and a checkmark means the song
+   is in **Library**.
+6. Tap the history icon beside **Discover** to see **Recent downloads**.
+   It shows the queue, saved filenames and errors, even after another search.
+   Tap the retry arrow to try a failed song again. **Clear finished** removes
+   history entries, not music files or pending downloads.
 
 Good to know:
 
 - You don't need a YouTube account or any setup.
+- Opening Discover prepares the built-in downloader in the background.
+  This step stays on your phone and doesn't fetch any songs.
 - Discover doesn't accept links. Search by song, artist or album instead.
-- You can download one song at a time.
+- Playback starts as soon as there's enough playable audio. Some formats
+  need the complete file first. Seeking ahead of the download can pause
+  playback while it catches up. An open preview continues loading the full
+  song into temporary storage. Saving reuses that transfer, even mid-song.
+- Previews pause your library music without replacing the play queue.
+  **X** closes one preview. A new search, leaving Discover, backgrounding
+  the app or resuming library playback closes all previews.
 - Keep akula.fm open until the download finishes. Rotating your phone or
   closing the app stops the download.
 
@@ -227,13 +239,17 @@ such as **Matched automatically** or **No match yet**.
 #### Cover
 
 - Under **COVER**, tap **Generate thumbnails** to find YouTube thumbnails that
-  match the song's title.
-- Tap a thumbnail to make it the song's cover. If akula.fm didn't save the
-  file itself, Android asks you to allow the change first.
+  match the song's title. If the first two covers are offscreen, the card
+  scrolls smoothly into position to show them as soon as they load.
+- Tap a thumbnail to make it the song's cover. If the player is using the
+  file, you'll see the new cover right away without interrupting playback.
+  akula.fm remembers your latest choice, even if you close the app, and
+  writes it to the file when the player releases it. Android may ask you
+  to allow the change for files that akula.fm didn't save.
 
 Your fixes to details and lyrics are saved in akula.fm only; your audio files
-don't change. A new cover is different: it's saved inside the audio file, so
-it stays if you reinstall the app. The sound itself isn't changed.
+don't change. Once a cover is saved inside the audio file, it stays if you
+reinstall the app. The sound itself isn't changed.
 
 ### Choose music folders and hide songs
 
@@ -281,7 +297,6 @@ To hide many songs at once, such as ringtones or voice notes, use
 - Check that akula.fm has audio access. If Android won't ask again, akula.fm
   shows **Audio access** with an **App settings** button. Tap it and allow
   music and audio access.
-- Tap the refresh icon (**Refresh**).
 - In **Music folders**, check **Excluded folders**, **Exclusion patterns** and
   **Removed recordings**.
 - If the songs are in a folder akula.fm doesn't see, choose it as your
@@ -335,11 +350,11 @@ try again later.
 | --- | --- |
 | YouTube requires sign-in or verification for this video. Nothing was saved. | akula.fm doesn't sign in to YouTube, so it can't save this video. Try another result. |
 | No accessible audio format was offered for this link. | YouTube didn't offer audio that akula.fm can save. Try another result. |
-| A download is already in progress. | Wait for the current download to finish. |
+| Download interrupted. Tap retry. | Open **Recent downloads** and tap the retry arrow. |
 | Save failed: … | The rest of the message says what went wrong. Try again. |
 
 If you rotate your phone or close akula.fm during a download, the download
-stops. Tap the result and choose **Download** again.
+stops. You can retry it in **Recent downloads**.
 
 ### Android won't install the app
 
@@ -366,7 +381,7 @@ so showing them never goes online. akula.fm contacts these services:
 
 | Service | When | What it sends |
 | --- | --- | --- |
-| YouTube | When you search in **Discover**, tap **Find more**, tap **Download** or tap **Generate thumbnails**. Thumbnails load from YouTube too. | Your search words, or the artist's or album's name for **Find more**. For **Generate thumbnails**, the song's title. For **Download**, the video's address. |
+| YouTube | When you search in **Discover**, tap **Find more**, preview or download a result, or tap **Generate thumbnails**. Thumbnails load from YouTube too. | Your search words, or the artist's or album's name for **Find more**. For **Generate thumbnails**, the song's title. For previews and downloads, the video's address. |
 | Apple's music catalog (`itunes.apple.com`) | Automatically while akula.fm is open, to identify songs it hasn't checked yet, and when you use **Search Apple catalog** | Search words made from a song's title and, sometimes, its album, artist or film. For **Search Apple catalog**, the words you type. |
 | LRCLIB (`lrclib.net`) | Automatically while akula.fm is open, to find lyrics for identified songs (the song that's playing goes first), and when you use **Search LRCLIB** | A song's title, artist, album and length |
 
@@ -375,6 +390,8 @@ so showing them never goes online. akula.fm contacts these services:
 - akula.fm never sends your audio files, folder names or playlists.
 - Requests to Apple and LRCLIB identify akula.fm and link to this project.
 - Downloads don't sign in to YouTube or use cookies.
+- The queue and up to 20 recent outcomes are kept on the phone. Preview-only
+  plays do not appear in that history.
 - Like any website, these services can see your IP address.
 - akula.fm's data stays on your phone. It isn't included in Android backups or
   copied to a new phone.
@@ -383,7 +400,7 @@ so showing them never goes online. akula.fm contacts these services:
 
 Discover can save audio from YouTube. Please use it responsibly:
 
-- Only download audio you have the right to download, such as your own uploads
+- Only preview or download audio you have the right to download, such as your own uploads
   or music its owner lets you save.
 - Respect [YouTube's Terms of Service](https://www.youtube.com/t/terms). They
   don't allow downloading content unless YouTube expressly authorizes it, or

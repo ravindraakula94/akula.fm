@@ -2,8 +2,10 @@ package fm.akula.player;
 
 import static org.junit.Assert.*;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.database.sqlite.SQLiteConstraintException;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 public class DataTest {
     @Test public void embeddedRuntimeSelectsHighestQualityAudioOnlyStream() throws Exception {
@@ -30,7 +33,18 @@ public class DataTest {
             Files.write(info, fixture.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             List<String> request = new ArrayList<>(AudioDownload.audioOptions());
             request.addAll(Arrays.asList("--simulate", "--print", "format_id", "--load-info-json", info.toString()));
-            assertEquals("audio-high", DownloaderRuntime.run(ctx, work.toFile(), request));
+            Path code = Files.createDirectory(work.resolve("code"));
+            Context isolated = new ContextWrapper(ctx) {
+                @Override public File getCodeCacheDir() { return code.toFile(); }
+            };
+            assertEquals("audio-high", DownloaderRuntime.run(isolated, work.toFile(), request));
+            try (var cache = Files.walk(code)) {
+                List<String> names = cache.map(path -> path.getFileName().toString()).collect(Collectors.toList());
+                assertTrue("Expected reusable yt-dlp bytecode", names.stream().anyMatch(name ->
+                        name.startsWith("YoutubeDL.") && name.endsWith(".pyc")));
+                assertFalse("Transfer state leaked into the code cache", names.stream().anyMatch(
+                        Arrays.asList("roots.pem", "stdout", "stderr", "formats.json")::contains));
+            }
         } finally { AudioDownload.clean(work); }
     }
     @Test public void discoverRejectsPastedLinksButSearchesNamesWithDotsAndSlashes() {

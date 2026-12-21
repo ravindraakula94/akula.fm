@@ -2,8 +2,7 @@
     <string name="app_name" translatable="false">akula.fm</string>
     <string name="group_back">&#x2039;  %1$s</string>
     <string name="discover_searching">Searching…</string>
-    <string name="discover_ready">Search by song, artist or album. Tap a result to open YouTube or download its best available audio.</string>
-    <string name="discover_downloading">Downloading and extracting audio…</string>
+    <string name="discover_ready">Tap a result to preview its audio, or tap the download arrow to save it.</string>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">#101718</item>

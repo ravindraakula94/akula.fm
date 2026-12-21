@@ -66,7 +66,7 @@ final class CoverEmbedder {
     private static final Set<String> KNOWN_EXT = new HashSet<>(Arrays.asList(
             "mp3", "m4a", "m4b", "alac", "aac", "flac", "ogg", "oga", "opus", "wav", "wave", "wma", "webm"));
 
-    enum Status { EMBEDDED, NEEDS_CONSENT, UNSUPPORTED, FAILED }
+    enum Status { EMBEDDED, DEFERRED, NEEDS_CONSENT, UNSUPPORTED, FAILED }
 
     record Outcome(Status status, String message, IntentSender consent, Library.Source before, Library.Source after,
                    List<String> log) {
@@ -77,6 +77,11 @@ final class CoverEmbedder {
     }
 
     private CoverEmbedder() {}
+
+    static Outcome deferred(Library.Source prior) {
+        return new Outcome(Status.DEFERRED, "Cover saved in the app. It will be embedded when the player releases this song.",
+                null, prior, prior, Collections.singletonList("Waiting for the audio file to be released."));
+    }
 
     /** Builds a YouTube search query from ONLY the track's title, stripping file extensions and [videoId] suffixes. */
     static String searchQuery(Track track) {
@@ -108,6 +113,11 @@ final class CoverEmbedder {
 
     static Outcome embed(Context ctx, Track track, Library.Source before, Artwork.Cover cover,
                          boolean allowConsentPrompt, File ffmpeg) {
+        return embed(ctx, track, before, cover, allowConsentPrompt, ffmpeg, PlaybackFiles.LIVE);
+    }
+
+    static Outcome embed(Context ctx, Track track, Library.Source before, Artwork.Cover cover,
+                         boolean allowConsentPrompt, File ffmpeg, PlaybackFiles playback) {
         List<String> log = new ArrayList<>();
         if (ctx == null || track == null || track.uri() == null) {
             log.add("Missing track or URI.");
@@ -175,6 +185,7 @@ final class CoverEmbedder {
             }
 
             // 4. Write the verified output back to track.uri(), handling write consent and rollback on I/O error.
+            if (!playback.beginWrite(uri)) return deferred(prior);
             try {
                 writeBack(resolver, uri, next);
             } catch (SecurityException e) {
@@ -189,6 +200,8 @@ final class CoverEmbedder {
                     Log.w(TAG, "Could not restore original audio for " + uri, restoreFailure);
                 }
                 return new Outcome(Status.FAILED, "Could not save cover into the audio file.", null, prior, prior, log);
+            } finally {
+                playback.endWrite();
             }
 
             // 5. Settle MediaStore / SAF / file stamp and remove any obsolete private cover.
@@ -448,9 +461,23 @@ final class CoverEmbedder {
                 SystemClock.sleep(200);
             }
         }
+        Library.Source now = localSource(app, uri, prior, expectedLength, log);
+        return now == null ? prior : now;
+    }
+
+    static boolean unchanged(Context app, Uri uri, Library.Source before) {
+        if (MediaStore.AUTHORITY.equals(uri.getAuthority())) {
+            Library.Scan scan = Library.media(app.getContentResolver(), uri, new CancellationSignal());
+            return !scan.tracks().isEmpty() && before.equals(scan.info(scan.tracks().get(0)).source());
+        }
+        return before.equals(localSource(app, uri, before, before.bytes(), new ArrayList<>()));
+    }
+
+    private static Library.Source localSource(Context app, Uri uri, Library.Source prior, long expectedLength,
+                                              List<String> log) {
         if (DocumentsContract.isDocumentUri(app, uri)) {
             String[] cols = {Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED};
-            try (Cursor c = resolver.query(uri, cols, null, null, null)) {
+            try (Cursor c = app.getContentResolver().query(uri, cols, null, null, null)) {
                 if (c != null && c.moveToFirst()) {
                     long size = c.isNull(0) ? expectedLength : c.getLong(0);
                     long millis = c.isNull(1) ? -1 : c.getLong(1);
@@ -459,14 +486,14 @@ final class CoverEmbedder {
             } catch (RuntimeException e) {
                 log.add("Folder document re-query failed: " + brief(e));
             }
-            return prior;
+            return null;
         }
         if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
             File file = new File(uri.getPath());
             long millis = file.lastModified();
             return new Library.Source(prior.key(), file.length(), millis > 0 ? millis / 1000 : -1, Long.toString(millis));
         }
-        return prior;
+        return null;
     }
 
     private static String detectExtension(ContentResolver resolver, Uri uri, Library.Source prior, File orig) {

@@ -42,6 +42,22 @@ Gradle tasks defined in [app/build.gradle](../app/build.gradle):
 - `releaseDependencySources` writes `app/build/distributions/dependency-sources.zip`
   with the source JARs of the release runtime dependencies.
 
+### Private Preview drafts (Windows)
+
+After building and testing the debug APK, run the first command to prepare
+`build\distributions\v<versionName>\akula.fm-<versionName>.apk` locally.
+The script reads Gradle's debug metadata and reuses an existing copy only
+if it matches the built APK.
+
+```powershell
+.\scripts\New-Preview.ps1
+.\scripts\New-Preview.ps1 -Upload -Notes 'Private phone test.'
+```
+
+Only `-Upload` uses the authenticated GitHub CLI. It attaches **only the APK**
+to a draft prerelease in this repository, never marked latest. Keep it a
+draft; public releases require the [corresponding source](#license-and-corresponding-source).
+
 ## UI feature checklist
 
 The screen-by-screen inventory of the app's current features, with IDs such as
@@ -61,7 +77,8 @@ playback; tap the mini-player to open it. Artwork is read locally
 during playback. Files with no artwork use the illustrated sleeve.
 Library and Playlists use numbered song rows with right-aligned durations.
 The segmented Library filter switches between songs, artists, and albums;
-the folder symbol opens **Music folders** and the refresh symbol rescans.
+the folder symbol opens **Music folders**. Library rescans automatically
+when the app resumes or Android reports a change.
 An open artist or album has **Find more**, which searches Discover for more
 of their songs.
 
@@ -71,14 +88,17 @@ Songs saved from Discover carry the video's thumbnail inside the audio file,
 so the cover survives reinstalling the app and also appears on the lock
 screen and media notification. For any existing library song, open **Song
 details** and use **Generate thumbnails** to search YouTube by track title
-only, pick a thumbnail from the grid, and embed it directly into the audio
-file without re-encoding (using container rewriting or the bundled FFmpeg
-stream-copy fallback); Android asks for write approval first when this
-installation didn't save the file. When a Discover download can't hold a
-cover, the app keeps it in its private storage instead, which uninstalling
-clears; **Generate thumbnails** instead reports that the file's format can't
-carry an embedded cover. Earlier versions
-kept every Discover cover only in private storage. After an update, the app
+only and pick a thumbnail from the grid. If the player is using the song,
+show the chosen cover immediately but defer writing the audio file until
+the player releases it. Keep only the latest pending choice across restarts.
+Embedding preserves the audio without re-encoding (using container rewriting
+or the bundled FFmpeg stream-copy fallback). Android may require write
+approval for a file this installation didn't save.
+
+When a Discover download can't hold a cover, the app keeps it in private
+storage, which uninstalling clears. **Generate thumbnails** reports that
+the file's format can't carry an embedded cover. Earlier versions kept
+every Discover cover only in private storage. After an update, the app
 moves those covers into their songs in the background, keeping each song's
 details and lyrics; a song in the play queue moves on a later launch. Until a
 cover has moved, uninstalling the app loses it; downloading the song again
@@ -103,7 +123,7 @@ To inspect why a song or its lyrics weren't matched automatically, open **Song d
 - Expand **Search Apple catalog** to run an on-demand catalog search with an editable query.
 - Expand **Edit manually** to enter a custom Title, Artist, and Album when a track isn't in Apple's catalog, or choose **Use file tags** / **Retry auto-lookup** to revert or recheck.
 - Under **Lyrics**, check the current status and preview, expand **Show lyrics log** to see embedded checks and LRCLIB query/rejection details, tap any suggested candidate to preview and apply it, expand **Search LRCLIB** for a relaxed on-demand search (with optional album), or choose **Retry lyrics lookup** / **Clear manual lyrics**.
-- Under **Cover**, tap **Generate thumbnails** to search YouTube by track title only, inspect any search or embed logs if needed, and tap a thumbnail in the grid to embed it directly into the audio file while preserving saved credits and lyrics.
+- Under **Cover**, tap **Generate thumbnails** to search YouTube by track title only, inspect any search or embed logs if needed, and tap a thumbnail in the grid to [change the cover](#covers) while preserving saved credits and lyrics.
 
 Credit and lyrics edits stay inside the app; only choosing a cover under **Cover** rewrites the audio file (losslessly, without re-encoding). Playlist membership never changes.
 The Artists view lists separately credited performers. When Apple credits more
@@ -116,13 +136,51 @@ as album titles just because a file was stored there.
 ### Discover
 
 Search YouTube directly without an API key. Each result shows its thumbnail
-with the video's length, then its title, channel and view count. Tap a result,
-then **Download**. The app sends that video's
+with the video's length, then its title, channel and view count. The icon at
+the top right of the thumbnail sends the watch link directly to Android
+with `ACTION_VIEW`, respecting the user's default app.
+Tap elsewhere on the result to expand play/pause, ten-second skips, a slider
+with elapsed and total time, and close. Only the play button spins while loading.
+Open tiles retain separate positions and share one foreground player, separate
+from the library queue. Closing a tile releases its temporary file unless a
+save needs it. Leaving Discover, starting a new search, backgrounding the app
+or resuming local playback closes all tiles.
+
+Media3 reads growing M4A and WebM files from the same transfer as a save.
+The reader opens on the first available bytes, even without a known total.
+Preview playback starts as soon as Media3 can decode audio, without a minimum
+startup buffer. The normal recovery buffer still applies after a stall.
+Previews use yt-dlp's default format checks instead of forcing a separate
+test request for every selection. Direct saves still check the selected format.
+The reader waits at the current end of the file until more bytes arrive or
+the transfer ends. Its open descriptor stays valid across renames and remuxes.
+Other formats and files with late indexes may need the full download; playback
+does not have to wait for cover retrieval or tagging.
+
+The first time Discover becomes visible (including **Find more** or restoring
+the tab), a background worker prepares the bundled Python and yt-dlp modules
+in Android's private code cache. Building the hidden page does nothing. On a
+cold cache, a short-lived Python process imports the extractors locally without
+a URL or network request. The worker is shared across activity recreation;
+later launches reuse compiled modules. An immediate transfer can take over
+the imports or wait off the UI thread for imports already underway. If warmup
+fails, the transfer still prepares the runtime on demand. Android clears the
+code cache on app or system upgrades. Each transfer has its own working
+directory, logs and fresh Android trust roots; the code cache contains no
+media or network responses.
+
+Tap an arrow to queue a save. A pending or ready preview is reused, so saving
+a ready song requires only local publication to MediaStore. Other transfers
+run in queue order. The ring replaces the arrow and uses reported bytes and
+the total or estimated total. With no total it spins, except when play is
+already spinning in the same tile; then the ring stays empty. Only a successful
+publication changes it to a checkmark. **Recent downloads** shows unfinished
+requests and the last 20 outcomes, including errors and retry actions.
+The app sends that video's
 watch URL directly to the embedded downloader and saves its best accessible
 audio in `Music/akula.fm`, with the video's sharpest thumbnail inside the file
 as its cover. It does not inspect the description for a file link.
-**Open YouTube** is the other result action. Discover only searches: it
-doesn't accept pasted links.
+Discover's search field doesn't accept pasted links.
 
 Download prefers the highest-ranked available audio-only stream (bitrate,
 then sample rate); if none is available it extracts the audio from a combined
@@ -135,7 +193,8 @@ it does not use account cookies or unlock restricted content.
 
 Tracks appear in `Music/akula.fm` and in Library. Keep the activity open
 until saving finishes. Destroying the activity, for example when the screen
-rotates, cancels the download.
+rotates, interrupts unfinished transfers. Recent downloads offers retry
+instead of restarting transfers automatically.
 
 ## Tests
 
@@ -146,13 +205,24 @@ The instrumented tests are in
 on a connected emulator or device with
 `.\gradlew.bat :app:connectedDebugAndroidTest`.
 
-The Android device tests exercise a result tap through the real YouTube
-extractor, best-audio selection and MediaStore using replayed network responses.
-They also test the embedded downloader on a real HTTPS download of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),
-MP3 fallback and playback. The separate live watch-link test uses the Blender
-Foundation's [Big Buck Bunny](https://peach.blender.org/about/) and reports a
-skip rather than a successful download if YouTube requires sign-in on the
-test network. To opt in to both live checks on a test emulator:
+The Android device tests exercise inline playback, timing, seeking, the
+thumbnail link and saving with less than a second of audio available and
+no reported transfer size. Replayed network
+responses test preview stream selection and the
+download button through the real YouTube extractor, best-audio selection and
+MediaStore.
+`previewStartsTheSelectedAudioWithoutAnExtraMediaRequest` logs time to first
+progress for two independent transfers in the same process. Run it directly
+with an empty cache for a cold baseline. To measure the first preview after
+warmup, start with an empty cache and first run `discoverIsReadyWithoutApiKeySetup`.
+That test opens Discover without searching, recreates the activity and checks
+for compiled YouTube extractor code.
+
+The tests also exercise the embedded downloader on a real HTTPS download of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),
+MP3 fallback and playback. The separate live preview and download tests use
+the Blender Foundation's [Big Buck Bunny](https://peach.blender.org/about/)
+and report a skip if YouTube requires sign-in on the test network. To opt in
+to the live checks on a test emulator:
 
 ```powershell
 .\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.authorizedMediaSmoke=true" "-Pandroid.testInstrumentationRunnerArguments.liveYoutubeSmoke=true"

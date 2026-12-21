@@ -9,8 +9,9 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 
 final class Glyph extends Drawable {
-    enum Mark { PLAY, PAUSE, PREVIOUS, NEXT, SHUFFLE, REPEAT, REPEAT_ONE, DOWN,
-        SEARCH, FOLDER, REFRESH, MORE, FORWARD, ARTIST, ALBUM, PLAYLIST, LIBRARY, DISCOVER, WAVE }
+    enum Mark { PLAY, PAUSE, PREVIOUS, NEXT, BACK_10, FORWARD_10, SHUFFLE, REPEAT, REPEAT_ONE, DOWN,
+        DOWNLOAD, DOWNLOAD_RING, QUEUED, SAVED, HISTORY, CLOSE, SEARCH, FOLDER, REFRESH, MORE,
+        FORWARD, ARTIST, ALBUM, PLAYLIST, LIBRARY, DISCOVER, WAVE, OPEN_VIDEO }
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final int size;
@@ -33,6 +34,11 @@ final class Glyph extends Drawable {
     }
     @Override public int getIntrinsicWidth() { return size; }
     @Override public int getIntrinsicHeight() { return size; }
+    @Override protected boolean onLevelChange(int level) {
+        if (mark != Mark.DOWNLOAD_RING) return false;
+        invalidateSelf();
+        return true;
+    }
     @Override public void setAlpha(int alpha) { pen.setAlpha(alpha); invalidateSelf(); }
     @Override public void setColorFilter(ColorFilter filter) { pen.setColorFilter(filter); invalidateSelf(); }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
@@ -53,6 +59,13 @@ final class Glyph extends Drawable {
         pen.setColor(color); pen.setStyle(Paint.Style.FILL);
         switch (mark) {
             case PLAY -> play(c, 6, 3.5f, 14.5f, 17);
+            case OPEN_VIDEO -> {
+                pen.setStyle(Paint.Style.STROKE);
+                path.rewind(); path.moveTo(11, 5); path.lineTo(5, 5); path.quadTo(3, 5, 3, 7);
+                path.lineTo(3, 19); path.quadTo(3, 21, 5, 21); path.lineTo(17, 21);
+                path.quadTo(19, 21, 19, 19); path.lineTo(19, 13); c.drawPath(path, pen);
+                line(c, 10, 14, 21, 3); line(c, 14, 3, 21, 3, 21, 10);
+            }
             case PAUSE -> {
                 c.drawRoundRect(5, 4, 10.1f, 20, 1, 1, pen);
                 c.drawRoundRect(13.9f, 4, 19, 20, 1, 1, pen);
@@ -60,6 +73,18 @@ final class Glyph extends Drawable {
             case PREVIOUS, NEXT -> {
                 if (mark == Mark.PREVIOUS) c.scale(-1, 1, 12, 12);
                 play(c, 3, 5, 12, 14); c.drawRoundRect(16, 5, 19, 19, 1, 1, pen);
+            }
+            case BACK_10, FORWARD_10 -> {
+                pen.setStyle(Paint.Style.STROKE);
+                int arrow = c.save();
+                if (mark == Mark.FORWARD_10) c.scale(-1, 1, 12, 12);
+                c.drawArc(3, 4, 21, 22, -90, 315, false, pen);
+                line(c, 14.5f, 1.3f, 11.5f, 4, 14.5f, 6.7f);
+                c.restoreToCount(arrow);
+                pen.setStrokeWidth(1.5f);
+                line(c, 7.5f, 11.5f, 9.3f, 10, 9.3f, 16.5f);
+                c.drawRoundRect(12, 10, 16.5f, 16.5f, 2.2f, 2.2f, pen);
+                pen.setStrokeWidth(1.9f);
             }
             case SHUFFLE -> {
                 pen.setStyle(Paint.Style.STROKE);
@@ -76,6 +101,37 @@ final class Glyph extends Drawable {
                 if (mark == Mark.REPEAT_ONE) line(c, 10.5f, 11, 12.5f, 9.5f, 12.5f, 14.5f);
             }
             case DOWN -> { pen.setStyle(Paint.Style.STROKE); line(c, 5, 9, 12, 16, 19, 9); }
+            case CLOSE -> {
+                pen.setStyle(Paint.Style.STROKE);
+                line(c, 5, 5, 19, 19); line(c, 19, 5, 5, 19);
+            }
+            case DOWNLOAD -> {
+                pen.setStyle(Paint.Style.STROKE);
+                float strokeWidth = pen.getStrokeWidth();
+                pen.setStrokeWidth(2.2f);
+                line(c, 12, 3, 12, 15); line(c, 6.5f, 9.5f, 12, 15, 17.5f, 9.5f);
+                line(c, 5, 20, 19, 20);
+                pen.setStrokeWidth(strokeWidth);
+            }
+            case DOWNLOAD_RING -> {
+                pen.setStyle(Paint.Style.STROKE);
+                pen.setAlpha(56);
+                c.drawCircle(12, 12, 10.8f, pen);
+                pen.setColor(color);
+                c.drawArc(1.2f, 1.2f, 22.8f, 22.8f, -90, 360f * getLevel() / 10000, false, pen);
+            }
+            case QUEUED, HISTORY -> {
+                pen.setStyle(Paint.Style.STROKE);
+                if (mark == Mark.HISTORY) {
+                    c.drawArc(3, 3, 21, 21, 180, 320, false, pen);
+                    line(c, 1, 9, 3, 12, 6, 9);
+                } else c.drawCircle(12, 12, 9, pen);
+                line(c, 12, 7, 12, 12, 16, 14);
+            }
+            case SAVED -> {
+                pen.setStyle(Paint.Style.STROKE);
+                line(c, 4, 12, 10, 18, 20, 6);
+            }
             case SEARCH -> {
                 pen.setStyle(Paint.Style.STROKE); c.drawCircle(10, 10, 6, pen); line(c, 14.5f, 14.5f, 20, 20);
             }
