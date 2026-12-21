@@ -130,6 +130,7 @@ final class DownloadQueue {
 
     private void prepare(Job job) {
         Bitmap listed = thumbnail.apply(job.video);
+        boolean preview = job.preview != null;
         job.progress = -1;
         int ticket = ++job.generation;
         PreviewStream stream = new PreviewStream(source -> ctx.runOnUiThread(() -> {
@@ -142,7 +143,7 @@ final class DownloadQueue {
                 AudioDownload.Prepared audio = AudioDownload.prepare(ctx, URI.create(job.video.url()), engine,
                         () -> Artwork.cover(job.video, listed), value -> ctx.runOnUiThread(() -> {
                             if (ticket == job.generation) progress(job, value);
-                        }), stream);
+                        }), stream, preview);
                 ctx.runOnUiThread(() -> {
                     if (closed || ticket != job.generation) { audio.close(); return; }
                     job.task = null;

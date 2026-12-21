@@ -52,7 +52,7 @@ final class Artwork {
         display.accept(current);
         if (id.isEmpty() || current != null) return;
         Uri uri = Uri.parse(id);
-        if (!"content".equals(uri.getScheme())) return;
+        if (!"content".equals(uri.getScheme()) && !"file".equals(uri.getScheme())) return;
         request = reads.submit(() -> {
             Bitmap ready = read(uri);
             app.getMainExecutor().execute(() -> {
@@ -68,6 +68,15 @@ final class Artwork {
     }
     private Bitmap read(Uri uri) {
         try {
+            File pending = PendingCovers.image(app, uri);
+            if (pending != null && pending.isFile()) {
+                try {
+                    Bitmap art = decode(Files.readAllBytes(pending.toPath()));
+                    if (art != null) return art;
+                } catch (IOException e) {
+                    Log.i("AkulaArtwork", "Pending cover changed; checking saved artwork", e);
+                }
+            }
             File local = coverFile(app, uri);
             if (local != null && local.isFile()) {
                 try (InputStream input = new AtomicFile(local).openRead()) {
@@ -118,6 +127,9 @@ final class Artwork {
     static void remember(Context ctx, Uri track, Cover cover) throws IOException {
         File path = coverFile(ctx, track);
         if (path == null) throw new IOException("Unable to identify artwork for saved media.");
+        remember(path, cover);
+    }
+    static void remember(File path, Cover cover) throws IOException {
         Files.createDirectories(path.getParentFile().toPath());
         AtomicFile atomic = new AtomicFile(path);
         FileOutputStream out = atomic.startWrite();
@@ -144,7 +156,7 @@ final class Artwork {
         return known ? jpeg(VideoResults.fetch("https://i.ytimg.com/vi/" + video.id() + "/mqdefault.jpg")) : null;
     }
     /** Keeps JPEG bytes as they are and re-encodes other image formats. */
-    private static Cover jpeg(byte[] image) throws IOException {
+    static Cover jpeg(byte[] image) throws IOException {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(image, 0, image.length, bounds);

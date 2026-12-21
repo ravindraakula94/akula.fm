@@ -243,7 +243,7 @@ final class PlayerBar implements Player.Listener {
         if (!TextUtils.equals(description, ViewCompat.getStateDescription(summary)))
             ViewCompat.setStateDescription(summary, description);
         summary.setEnabled(has);
-        artwork.select(has ? current.mediaId : "");
+        artwork.select(resolved != null ? resolved.uri().toString() : has ? current.mediaId : "");
         Glyph.Mark playMark = playText.equals("Pause") ? Glyph.Mark.PAUSE : Glyph.Mark.PLAY;
         ui.iconState(miniPlay, playMark, playText, Ui.INK, has);
         if (dialog == null) return;

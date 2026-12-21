@@ -58,24 +58,21 @@ final class AudioDownload {
     }
 
     static Saved save(Context context, URI link, Engine engine, CoverSource source) throws IOException, InterruptedException {
-        try (Prepared prepared = prepare(context, link, engine, source, ignored -> {})) {
+        try (Prepared prepared = prepare(context, link, engine, source, ignored -> {}, null, false)) {
             return publish(context, prepared);
         }
     }
 
-    static Prepared prepare(Context context, URI link, Engine engine, CoverSource source, IntConsumer progress)
-            throws IOException, InterruptedException {
-        return prepare(context, link, engine, source, progress, null);
-    }
-
     static Prepared prepare(Context context, URI link, Engine engine, CoverSource source, IntConsumer progress,
-                            PreviewStream stream) throws IOException, InterruptedException {
+                            PreviewStream stream, boolean preview) throws IOException, InterruptedException {
         Context app = context.getApplicationContext();
         File work = Files.createTempDirectory(app.getCacheDir().toPath(), "audio-import-").toFile();
         boolean ready = false;
         try {
             List<String> request = new ArrayList<>(audioOptions());
-            request.addAll(Arrays.asList("--no-playlist", "--use-extractors", "youtube,generic", "--check-formats",
+            // For previews, let yt-dlp probe only formats it marks as needing a test request.
+            if (!preview) request.add("--check-formats");
+            request.addAll(Arrays.asList("--no-playlist", "--use-extractors", "youtube,generic",
                     "--socket-timeout", "20", "--retries", "3", "--fragment-retries", "3",
                     "--extract-audio", "--audio-format", "best", "-o",
                     new File(work, "%(title).120B.%(ext)s").getAbsolutePath(), "--", link.toASCIIString()));

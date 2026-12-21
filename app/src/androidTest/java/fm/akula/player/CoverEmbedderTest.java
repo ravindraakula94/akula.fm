@@ -1,6 +1,7 @@
 package fm.akula.player;
 
 import static org.junit.Assert.*;
+import android.animation.ValueAnimator;
 import android.app.Instrumentation;
 import android.content.ContentUris;
 import android.content.ContentValues;
@@ -8,6 +9,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.BitmapDrawable;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
@@ -19,6 +22,9 @@ import android.provider.MediaStore;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -43,6 +49,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 public class CoverEmbedderTest {
     private final Instrumentation instr = InstrumentationRegistry.getInstrumentation();
@@ -252,6 +259,134 @@ public class CoverEmbedderTest {
             assertArrayEquals(tileBytes, pickedCover.get().jpeg());
             scenario.onActivity(activity -> holder.get().close());
         }
+    }
+
+    @Test public void thumbnailPickerRevealsFirstTwoLoadedTilesOncePerGeneration() throws Exception {
+        byte[] image = cover(160, 90, Color.BLUE).jpeg();
+        Track track = new Track(Uri.parse("file:///song.mp3"), "Song", "", "", 1000);
+        List<YouTube.Video> results = Arrays.asList(
+                new YouTube.Video("a", "", "", "first"),
+                new YouTube.Video("b", "", "", ""),
+                new YouTube.Video("c", "", "", ""),
+                new YouTube.Video("d", "", "", "second"),
+                new YouTube.Video("e", "", "", "last"));
+        CountDownLatch second = new CountDownLatch(1), last = new CountDownLatch(1);
+        AtomicReference<ThumbnailPicker> holder = new AtomicReference<>();
+        AtomicReference<ScrollView> viewport = new AtomicReference<>();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                Ui ui = new Ui(activity);
+                ThumbnailPicker picker = new ThumbnailPicker(ui, track, query -> results, url -> {
+                    try {
+                        if ("second".equals(url)) second.await();
+                        if ("last".equals(url)) last.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(e);
+                    }
+                    return image;
+                }, (video, preview) -> null, (video, cover) -> {});
+                holder.set(picker);
+                LinearLayout body = ui.col();
+                ui.gap(body, 210);
+                body.addView(picker.view(), Ui.MATCH, Ui.WRAP);
+                ui.gap(body, 240);
+                ScrollView scroll = new ScrollView(activity);
+                scroll.setVerticalFadingEdgeEnabled(false);
+                viewport.set(scroll);
+                scroll.addView(body, Ui.MATCH, Ui.WRAP);
+                activity.addContentView(scroll, new ViewGroup.LayoutParams(ui.dp(220), ui.dp(270)));
+                picker.generate();
+            });
+            ThumbnailPicker picker = holder.get();
+            ScrollView scroll = viewport.get();
+            try {
+                awaitOnMain("First image did not load", () -> thumbnailLoaded(picker.view(), 1));
+                scenario.onActivity(activity -> assertEquals("Do not reveal placeholders", 0, scroll.getScrollY()));
+                second.countDown();
+                BooleanSupplier pairRevealed = () -> {
+                    View tile = findByContentDescription(picker.view(), "Thumbnail candidate 4");
+                    if (tile == null) return false;
+                    Rect bounds = new Rect();
+                    tile.getDrawingRect(bounds);
+                    scroll.offsetDescendantRectToMyCoords(tile, bounds);
+                    return scroll.getScrollY() > 0 && bounds.bottom == scroll.getScrollY() + scroll.getHeight();
+                };
+                awaitOnMain("First pair was not revealed before the last result", pairRevealed);
+                scenario.onActivity(activity -> {
+                    Button generate = findButton(picker.view(), "Generate thumbnails");
+                    Rect bounds = new Rect();
+                    generate.getDrawingRect(bounds);
+                    scroll.offsetDescendantRectToMyCoords(generate, bounds);
+                    assertTrue("Keep Generate in view", bounds.top >= scroll.getScrollY());
+                    scroll.scrollTo(0, 0);
+                });
+                last.countDown();
+                awaitOnMain("Last image did not load", () -> thumbnailLoaded(picker.view(), 5));
+                scenario.onActivity(activity -> {
+                    assertEquals("Later results must not undo a manual scroll", 0, scroll.getScrollY());
+                    picker.generate();
+                });
+                awaitOnMain("Cached results were not revealed", pairRevealed);
+            } finally {
+                scenario.onActivity(activity -> picker.close());
+            }
+        }
+    }
+
+    @Test public void thumbnailRevealScrollsGraduallyAndYieldsToManualMovement() {
+        AtomicReference<ScrollView> viewport = new AtomicReference<>();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                ScrollView scroll = new ScrollView(activity);
+                scroll.setPadding(0, 10, 0, 10);
+                View content = new View(activity);
+                content.setMinimumHeight(600);
+                scroll.addView(content, Ui.MATCH, Ui.WRAP);
+                activity.addContentView(scroll, new ViewGroup.LayoutParams(200, 200));
+                viewport.set(scroll);
+            });
+            ScrollView scroll = viewport.get();
+            awaitOnMain("Scroll view was not laid out", () -> scroll.isShown() && scroll.isLaidOut());
+            scenario.onActivity(activity -> {
+                assertNull(ThumbnailPicker.scrollToReveal(scroll, new Rect(0, 10, 100, 190)));
+                Rect target = new Rect(0, 190, 100, 290);
+                ValueAnimator motion = ThumbnailPicker.scrollToReveal(scroll, target);
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    // Drive frames on the main thread without depending on device frame rate.
+                    assertNotNull(motion);
+                    assertEquals(0, scroll.getScrollY());
+                    motion.setCurrentFraction(0.5f);
+                    assertTrue(scroll.getScrollY() > 0 && scroll.getScrollY() < 100);
+                    scroll.scrollTo(0, 0);
+                    motion.setCurrentFraction(0.75f);
+                    assertFalse(motion.isStarted());
+                    assertEquals("Manual scroll must win", 0, scroll.getScrollY());
+                    scroll.setSmoothScrollingEnabled(false);
+                    assertNull(ThumbnailPicker.scrollToReveal(scroll, target));
+                }
+                assertEquals("Reveal just to the padded edge", 100, scroll.getScrollY());
+            });
+        }
+    }
+
+    private boolean thumbnailLoaded(View root, int number) {
+        ViewGroup tile = (ViewGroup) findByContentDescription(root, "Thumbnail candidate " + number);
+        return tile != null && ((ImageView) tile.getChildAt(0)).getDrawable() instanceof BitmapDrawable;
+    }
+
+    private void awaitOnMain(String failure, BooleanSupplier condition) {
+        long deadline = SystemClock.elapsedRealtime() + 5_000;
+        boolean[] done = {false};
+        do {
+            instr.runOnMainSync(() -> done[0] = condition.getAsBoolean());
+            if (done[0]) {
+                instr.waitForIdleSync();
+                return;
+            }
+            SystemClock.sleep(50);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        fail(failure);
     }
 
     @Test public void thumbnailPickerRecordsSearchAndImageFailureLogs() throws Exception {

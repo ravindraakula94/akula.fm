@@ -35,6 +35,7 @@ final class TrackDetailsDialog {
     private Button searchToggle, manualToggle, lyricsSearchToggle;
     private Future<?> searchTask, lyricsSearchTask;
     private ThumbnailPicker thumbnailPicker;
+    private LinearLayout coverRetry;
     private boolean closed, busy, searchOpen, manualOpen, lyricsSearchOpen;
 
     TrackDetailsDialog(MainActivity app, Ui ui, TrackCredits credits, AutoLibrary autoLibrary) {
@@ -301,17 +302,31 @@ final class TrackDetailsDialog {
     private void addCoverSection(LinearLayout body, Track target, TrackCredits.State state) {
         body.addView(ui.eyebrow("COVER"));
         ui.gap(body, 6);
-        body.addView(ui.text("Generate thumbnail candidates from the track title and tap one to embed it directly into the audio file.", 13, Ui.SOFT));
+        body.addView(ui.text("Tap a thumbnail to set the cover. If the song is in use, the file updates after playback.", 13, Ui.SOFT));
         ui.gap(body, 8);
-        thumbnailPicker = new ThumbnailPicker(ui, state.shown(), (video, cover) -> {
-            if (closed || app.isDestroyed() || thumbnailPicker == null) return;
-            thumbnailPicker.setBusy(true, "Embedding cover\u2026");
-            app.embedTrackCover(target, cover, outcome -> {
-                if (closed || app.isDestroyed() || thumbnailPicker == null) return;
-                thumbnailPicker.finishEmbed(outcome);
-            });
-        });
+        coverRetry = ui.col();
+        body.addView(coverRetry);
+        showCoverRetry(target);
+        thumbnailPicker = new ThumbnailPicker(ui, state.shown(), (video, cover) -> saveCover(target, cover));
         body.addView(thumbnailPicker.view(), Ui.MATCH, Ui.WRAP);
+    }
+
+    private void showCoverRetry(Track target) {
+        String problem = PendingCovers.problem(app, target.uri());
+        if (problem.isEmpty()) return;
+        coverRetry.addView(ui.text("Cover saved in the app only. " + problem, 13, Ui.SOFT));
+        coverRetry.addView(ui.pill("Retry embedding", false, () -> saveCover(target, null)));
+    }
+
+    private void saveCover(Track target, Artwork.Cover cover) {
+        if (closed || app.isDestroyed() || thumbnailPicker == null) return;
+        coverRetry.removeAllViews();
+        thumbnailPicker.setBusy(true, "Embedding cover\u2026");
+        app.embedTrackCover(target, cover, outcome -> {
+            if (closed || app.isDestroyed() || thumbnailPicker == null) return;
+            if (outcome.status() != CoverEmbedder.Status.NEEDS_CONSENT) showCoverRetry(target);
+            thumbnailPicker.finishEmbed(outcome);
+        });
     }
 
     private void loadLyrics(Track target, TrackCredits.State state) {

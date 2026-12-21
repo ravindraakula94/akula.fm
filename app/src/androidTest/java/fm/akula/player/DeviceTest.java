@@ -65,6 +65,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -254,7 +255,8 @@ public class DeviceTest {
         Uri download = null;
         MediaController transport = null;
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
-            find(By.desc("Refresh"));
+            find(By.desc("Folders"));
+            assertFalse(device.hasObject(By.desc("Refresh")));
             download = publishWave(title);
             find(By.desc("More options for " + title)).click();
             find(By.text("+ New playlist")).click();
@@ -361,13 +363,12 @@ public class DeviceTest {
                 find(By.clazz("android.widget.EditText")).setText("piano & drums");
                 find(By.text("Search")).click();
                 find(By.desc("Open on YouTube " + first.title())).click();
-                await("YouTube icon did not open the chooser", () -> !opened.isEmpty());
-                Intent chooser = opened.remove(0);
-                assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
-                Intent target = androidx.core.content.IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent.class);
-                assertNotNull(target);
+                await("YouTube icon did not open the video link", () -> !opened.isEmpty());
+                Intent target = opened.remove(0);
                 assertEquals(Intent.ACTION_VIEW, target.getAction());
                 assertEquals(first.url(), target.getDataString());
+                assertNull(target.getPackage());
+                assertNull(target.getComponent());
                 find(By.desc("Download " + first.title()));
                 assertFalse(device.hasObject(By.descStartsWith("Loading preview ")));
                 assertTrue("YouTube icon started a transfer", downloads.isEmpty());
@@ -451,12 +452,28 @@ public class DeviceTest {
             return showsTime(row, 90) && (showsTime(row, seconds) || showsTime(row, seconds - 1) || showsTime(row, seconds + 1));
         }));
     }
+    private static int initialAudioBytes(File track, long untilUs) throws Exception {
+        // In this fast-start fixture the AAC samples occupy the tail of the file.
+        int prefix = Math.toIntExact(track.length());
+        MediaExtractor media = new MediaExtractor();
+        try {
+            media.setDataSource(track.getPath());
+            media.selectTrack(0);
+            // AAC encoder priming can give the first packet a negative timestamp.
+            while (media.getSampleSize() >= 0) {
+                if (media.getSampleTime() >= untilUs) prefix -= Math.toIntExact(media.getSampleSize());
+                if (!media.advance()) break;
+            }
+        } finally { media.release(); }
+        return prefix;
+    }
     @Test public void previewPlaysBeforeTransferFinishesAndSavesTheSameAudio() throws Exception {
         YouTube.Video video = new YouTube.Video("slow", "Slow recording", "", "");
         String name = "AkulaPartial" + UUID.randomUUID() + ".m4a";
         File fixture = Files.createTempDirectory(ctx.getCacheDir().toPath(), "early-play-").toFile();
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger transfers = new AtomicInteger();
+        AtomicLong firstBytes = new AtomicLong();
         AtomicReference<DiscoverPage> page = new AtomicReference<>();
         AtomicReference<LinearLayout> root = new AtomicReference<>();
         String previous = resetDownloads();
@@ -465,9 +482,11 @@ public class DeviceTest {
             try (InputStream in = instr.getContext().getAssets().open("audio/pulse.m4a")) {
                 Files.copy(in, original.toPath());
             }
-            runFixtureFfmpeg(fixture, "-stream_loop", "5", "-i", original.getPath(), "-c:a", "copy",
-                    "-movflags", "+faststart", track.getPath());
+            runFixtureFfmpeg(fixture, "-stream_loop", "5", "-i", original.getPath(), "-ac", "1",
+                    "-ar", "16000", "-c:a", "aac", "-b:a", "32k", "-movflags", "+faststart", track.getPath());
             byte[] audio = Files.readAllBytes(track.toPath());
+            int split = initialAudioBytes(track, 750_000);
+            assertTrue("Unexpected prefix: " + split + " of " + audio.length, split > 0 && split < 8192);
             try {
                 activity.onActivity(a -> {
                     Ui ui = new Ui(a);
@@ -478,9 +497,9 @@ public class DeviceTest {
                         transfers.incrementAndGet();
                         File part = new File(work, name + ".part");
                         try (OutputStream out = new FileOutputStream(part)) {
-                            int split = audio.length / 4;
                             out.write(audio, 0, split);
-                            progress.accept(250);
+                            firstBytes.set(SystemClock.elapsedRealtime());
+                            progress.accept(-1);
                             if (!release.await(45, TimeUnit.SECONDS)) throw new java.io.IOException("Preview stalled");
                             out.write(audio, split, audio.length - split);
                         }
@@ -493,10 +512,13 @@ public class DeviceTest {
                     page.get().search("slow");
                 });
                 find(By.text(video.title())).click();
-                await("Playhead did not advance with only the first quarter available", () -> onMain(() -> {
+                await("Playhead did not advance with sub-second audio and no transfer total", () -> onMain(() -> {
                     SeekBar bar = firstView(root.get(), SeekBar.class);
-                    return bar != null && bar.getProgress() >= 60 && bar.getProgress() < 250;
+                    return bar != null && bar.getProgress() > 0;
                 }));
+                long startup = SystemClock.elapsedRealtime() - firstBytes.get();
+                Log.i("AkulaDeviceTest", "Preview advanced " + startup + " ms after " + split + " bytes arrived");
+                assertTrue("Preview startup took " + startup + " ms after first bytes", startup < 5000);
                 find(By.desc("Download " + video.title())).click();
                 find(By.desc("Downloading " + video.title()));
                 release.countDown();
@@ -746,9 +768,14 @@ public class DeviceTest {
             if (key != null) ctx.getSharedPreferences("track_credits_v1", Context.MODE_PRIVATE).edit().remove(key).commit();
         }
     }
-    @Test public void discoverIsReadyWithoutApiKeySetup() {
+    @Test public void discoverIsReadyWithoutApiKeySetup() throws Exception {
+        File code = new File(ctx.getCodeCacheDir(), "downloader");
+        File installing = new File(ctx.getCodeCacheDir(), "downloader.installing");
+        boolean cold = !code.exists() && !installing.exists();
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
-            find(By.text("Discover")).click();
+            UiObject2 discover = find(By.text("Discover"));
+            if (cold) assertFalse("Library launch prepared Discover", code.exists() || installing.exists());
+            discover.click();
             find(By.clazz("android.widget.EditText"));
             find(By.text(ctx.getString(R.string.discover_ready)));
             assertFalse(device.hasObject(By.text("Set up YouTube search")));
@@ -756,7 +783,50 @@ public class DeviceTest {
             activity.recreate();
             find(By.text(ctx.getString(R.string.discover_ready)));
             assertFalse(device.hasObject(By.text("Set up YouTube search")));
+            File cache = new File(code, "yt_dlp/extractor/youtube/__pycache__");
+            await("Discover did not compile the YouTube extractor before a search", () -> {
+                File[] files = cache.listFiles((dir, name) -> name.startsWith("_video.") && name.endsWith(".pyc"));
+                return files != null && files.length > 0 && files[0].length() > 0;
+            });
         }
+    }
+    private File watchFixture(File fixture) throws Exception {
+        File module = new File(fixture, "plugins/test/yt_dlp_plugins/extractor");
+        Files.createDirectories(module.toPath());
+        for (String asset : new String[]{"watch/replay.py", "audio/pulse.m4a"}) {
+            try (InputStream in = instr.getContext().getAssets().open(asset)) {
+                Files.copy(in, new File(module, new File(asset).getName()).toPath());
+            }
+        }
+        File high = new File(module, "pulse.m4a"), low = new File(module, "low.m4a");
+        runFixtureFfmpeg(fixture, "-i", high.getAbsolutePath(), "-c:a", "aac", "-b:a", "48k", low.getAbsolutePath());
+        return module;
+    }
+    @Test public void previewStartsTheSelectedAudioWithoutAnExtraMediaRequest() throws Exception {
+        File fixture = Files.createTempDirectory(ctx.getCacheDir().toPath(), "watch-preview-").toFile();
+        try {
+            File module = watchFixture(fixture);
+            AudioDownload.Engine replay = (app, work, options, progress) -> {
+                List<String> request = new ArrayList<>(List.of("--plugin-dirs", new File(fixture, "plugins").getPath()));
+                request.addAll(options);
+                DownloaderRuntime.run(app, work, request, progress);
+            };
+            File requests = new File(module, "media-requests");
+            for (int pass = 1; pass <= 2; pass++) {
+                Files.deleteIfExists(requests.toPath());
+                AtomicLong firstProgress = new AtomicLong();
+                long start = SystemClock.elapsedRealtime();
+                try (AudioDownload.Prepared audio = AudioDownload.prepare(ctx,
+                        URI.create("https://www.youtube.com/watch?v=AkulaTest_0"), replay, null,
+                        value -> firstProgress.compareAndSet(0, SystemClock.elapsedRealtime()), null, true)) {
+                    assertArrayEquals(aacSamples(new File(module, "pulse.m4a")), aacSamples(audio.file()));
+                    assertEquals(List.of("/140.m4a"), Files.readAllLines(requests.toPath()));
+                    assertTrue(firstProgress.get() >= start);
+                    Log.i("AkulaDeviceTest", "Offline extractor to first progress: "
+                            + (firstProgress.get() - start) + " ms (pass " + pass + ")");
+                }
+            }
+        } finally { AudioDownload.clean(fixture.toPath()); }
     }
     @Test public void searchResultDownloadsBestAudioFromItsWatchUrlInOneTap() throws Exception {
         Assume.assumeTrue("Opt in to the public thumbnail fixture with authorizedMediaSmoke=true",
@@ -770,15 +840,8 @@ public class DeviceTest {
         Uri saved = null;
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             File plugins = new File(fixture, "plugins");
-            File module = new File(plugins, "test/yt_dlp_plugins/extractor");
-            Files.createDirectories(module.toPath());
-            for (String asset : new String[]{"watch/replay.py", "audio/pulse.m4a"}) {
-                try (InputStream in = instr.getContext().getAssets().open(asset)) {
-                    Files.copy(in, new File(module, new File(asset).getName()).toPath());
-                }
-            }
+            File module = watchFixture(fixture);
             File high = new File(module, "pulse.m4a"), low = new File(module, "low.m4a");
-            runFixtureFfmpeg(fixture, "-i", high.getAbsolutePath(), "-c:a", "aac", "-b:a", "48k", low.getAbsolutePath());
             assertFalse(Arrays.equals(aacSamples(high), aacSamples(low)));
             List<Integer> progress = new CopyOnWriteArrayList<>();
             String previous = resetDownloads();
@@ -879,7 +942,7 @@ public class DeviceTest {
         Assume.assumeTrue("Opt in to a real Blender Foundation YouTube preview with liveYoutubeSmoke=true",
                 "true".equals(InstrumentationRegistry.getArguments().getString("liveYoutubeSmoke")));
         try (AudioDownload.Prepared audio = AudioDownload.prepare(ctx, URI.create("https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
-                DownloaderRuntime::run, null, ignored -> {})) {
+                DownloaderRuntime::run, null, ignored -> {}, null, true)) {
             ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());
             try { assertDecodes(player, Uri.fromFile(audio.file()), "live public audio preview"); }
             finally { onMain(() -> { player.release(); return null; }); }

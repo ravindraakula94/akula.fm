@@ -29,6 +29,8 @@ def fixture_urlopen(self, request):
     loc = urlsplit(url)
     mime = "application/json"
     if loc.hostname == "watch-test.invalid" and loc.path in ("/139.m4a", "/140.m4a"):
+        with Path(__file__).with_name("media-requests").open("a", encoding="ascii") as log:
+            print(loc.path, file=log)
         body = Path(__file__).with_name("pulse.m4a" if loc.path == "/140.m4a" else "low.m4a").read_bytes()
         mime = "audio/mp4"
     elif loc.hostname == "www.youtube.com" and loc.path == "/watch" and parse_qs(loc.query).get("v") == [VIDEO]:

@@ -67,7 +67,7 @@ To check the file hash and the signature on a computer, follow step 3 of
   - song details you fixed and lyrics you chose
   - your extra music folder, excluded folders and exclusion patterns
   - your list of removed songs, so they show up again
-  - covers kept inside the app for files that can't hold a cover
+  - covers stored only in the app, including pending cover changes
   - your shuffle and repeat settings
 - Your audio files stay on your phone, including the songs you saved with
   Discover in `Music/akula.fm`. Covers saved inside the audio files stay too.
@@ -104,8 +104,7 @@ To check the file hash and the signature on a computer, follow step 3 of
   the top, or use Android's Back.
 - On an artist or album page, **Find more** searches **Discover** for more of
   their music.
-- The list updates by itself when songs are added. To rescan now, tap the
-  refresh icon (**Refresh**).
+- Library updates automatically when songs change and when you return to the app.
 - **Artists** and **Albums** only show songs that akula.fm has identified.
   Other songs stay under **Songs**. See
   [Fix a song's details, lyrics or cover](#fix-a-songs-details-lyrics-or-cover).
@@ -179,7 +178,8 @@ If a song's file is missing, removed or hidden, the playlist shows
    Drag the slider or skip 10 seconds either way. The times below the slider
    show your position and the song's length. Open more results to compare
    them: each remembers its position and only one plays. To open the video
-   instead, tap the top-right icon on the thumbnail and choose an app.
+   instead, tap the top-right icon on the thumbnail. Android opens the link
+   in your default app or asks you to choose one.
 5. Tap a download arrow to save a song to `Music/akula.fm`. You can queue
    several songs without previewing them first. A clock means queued. A ring
    replaces the arrow as the audio arrives, and a checkmark means the song
@@ -192,6 +192,8 @@ If a song's file is missing, removed or hidden, the playlist shows
 Good to know:
 
 - You don't need a YouTube account or any setup.
+- Opening Discover prepares the built-in downloader in the background.
+  This step stays on your phone and doesn't fetch any songs.
 - Discover doesn't accept links. Search by song, artist or album instead.
 - Playback starts as soon as there's enough playable audio. Some formats
   need the complete file first. Seeking ahead of the download can pause
@@ -237,13 +239,17 @@ such as **Matched automatically** or **No match yet**.
 #### Cover
 
 - Under **COVER**, tap **Generate thumbnails** to find YouTube thumbnails that
-  match the song's title.
-- Tap a thumbnail to make it the song's cover. If akula.fm didn't save the
-  file itself, Android asks you to allow the change first.
+  match the song's title. If the first two covers are offscreen, the card
+  scrolls smoothly into position to show them as soon as they load.
+- Tap a thumbnail to make it the song's cover. If the player is using the
+  file, you'll see the new cover right away without interrupting playback.
+  akula.fm remembers your latest choice, even if you close the app, and
+  writes it to the file when the player releases it. Android may ask you
+  to allow the change for files that akula.fm didn't save.
 
 Your fixes to details and lyrics are saved in akula.fm only; your audio files
-don't change. A new cover is different: it's saved inside the audio file, so
-it stays if you reinstall the app. The sound itself isn't changed.
+don't change. Once a cover is saved inside the audio file, it stays if you
+reinstall the app. The sound itself isn't changed.
 
 ### Choose music folders and hide songs
 
@@ -291,7 +297,6 @@ To hide many songs at once, such as ringtones or voice notes, use
 - Check that akula.fm has audio access. If Android won't ask again, akula.fm
   shows **Audio access** with an **App settings** button. Tap it and allow
   music and audio access.
-- Tap the refresh icon (**Refresh**).
 - In **Music folders**, check **Excluded folders**, **Exclusion patterns** and
   **Removed recordings**.
 - If the songs are in a folder akula.fm doesn't see, choose it as your

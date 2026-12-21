@@ -40,6 +40,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -69,6 +70,7 @@ final class CoverMigration {
     private static final int GONE = 0, WAIT = 1, READY = 2;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Object RUN = new Object();
+    static final Object EDIT = new Object();
     // Main thread only.
     private static WeakReference<MainActivity> latest = new WeakReference<>(null);
     private static boolean running, finished;
@@ -117,6 +119,7 @@ final class CoverMigration {
                 MAIN.post(() -> {
                     running = false;
                     finished = done.complete;
+                    PendingCovers.retry();
                     MainActivity a = usable();
                     if (done.embedded > 0 && a != null) a.refresh();
                 });
@@ -166,7 +169,7 @@ final class CoverMigration {
 
     private void recover() {
         for (long id : ids(journal, JOURNAL)) {
-            try { recover(id); }
+            try { synchronized (EDIT) { recover(id); } }
             catch (IOException | RuntimeException e) { Log.w(TAG, "Couldn't finish moving the cover into song " + id, e); }
             if (stopped) return;
         }
@@ -193,7 +196,7 @@ final class CoverMigration {
 
     private void move(File covers) {
         for (long id : ids(covers, COVER)) {
-            try { move(id); }
+            try { synchronized (EDIT) { move(id); } }
             catch (IOException | RuntimeException e) { Log.w(TAG, "Couldn't move the saved cover into song " + id, e); }
             if (stopped) return;
         }
@@ -201,7 +204,7 @@ final class CoverMigration {
 
     private void move(long id) throws IOException {
         Uri uri = ContentUris.withAppendedId(AUDIO, id);
-        if (prefs.contains(key(id)) || file(id, ".json").exists()) return;
+        if (prefs.contains(key(id)) || file(id, ".json").exists() || PendingCovers.has(app, uri)) return;
         int state = state(uri);
         if (state == GONE) Artwork.forget(app, uri);
         if (state != READY || !idle(uri)) return;
@@ -243,16 +246,18 @@ final class CoverMigration {
             clean(id); mark(id, "unsupported");
             return;
         }
-        if (!idle(uri)) { clean(id); return; }
+        if (!idle(uri) || PendingCovers.has(app, uri) || !PlaybackFiles.LIVE.beginWrite(uri)) { clean(id); return; }
         try { write(uri, next); }
         catch (SecurityException notOwned) {
             Log.i(TAG, "Song " + id + " belongs to another app; keeping the private cover");
             clean(id); mark(id, "unsupported");
             return;
         } catch (IOException | RuntimeException e) {
-            try { restore(id, uri, old); clean(id); }
+            try { restoreWhileWriting(id, uri, old); clean(id); }
             catch (IOException | RuntimeException again) { e.addSuppressed(again); }
             throw e;
+        } finally {
+            PlaybackFiles.LIVE.endWrite();
         }
         finish(id, uri, old, next.length());
     }
@@ -284,6 +289,12 @@ final class CoverMigration {
     }
 
     private Library.Source restore(long id, Uri uri, Library.Source old) throws IOException {
+        if (!PlaybackFiles.LIVE.beginWrite(uri)) throw new IOException("Song is still in use.");
+        try { return restoreWhileWriting(id, uri, old); }
+        finally { PlaybackFiles.LIVE.endWrite(); }
+    }
+
+    private Library.Source restoreWhileWriting(long id, Uri uri, Library.Source old) throws IOException {
         File orig = file(id, ".orig");
         Library.Source prior = source(Library.media(resolver, uri, cancel));
         write(uri, orig);
@@ -401,6 +412,18 @@ final class CoverMigration {
     }
 
     private File file(long id, String part) { return new File(journal, id + part); }
+    /** A crashed migration must never replay an older backup over a new user edit. Caller holds EDIT. */
+    static void finishJournal(Context app, Uri uri, PlaybackFiles playback) throws IOException {
+        if (!uri.toString().startsWith(AUDIO + "/")) return;
+        File entry = new File(app.getNoBackupFilesDir(), "cover-migration/" + uri.getLastPathSegment() + ".json");
+        if (!entry.isFile()) return;
+        File collection = Artwork.coverDirectory(app);
+        if (collection == null) throw new IOException("MediaStore is unavailable.");
+        CoverMigration job = new CoverMigration(app, collection.getName(),
+                () -> playback.idle(uri) ? Collections.emptySet() : Collections.singleton(uri.toString()), changed -> {});
+        job.recover(ContentUris.parseId(uri));
+        if (entry.isFile()) throw new IOException("The previous cover move is unfinished.");
+    }
     private String key(long id) { return collection + ":" + id; }
     private void mark(long id, String state) throws IOException {
         if (!prefs.edit().putString(key(id), state).commit()) throw new IOException("Couldn't save cover move progress.");

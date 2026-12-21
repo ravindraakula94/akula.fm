@@ -31,8 +31,10 @@ final class PreviewStream implements AutoCloseable {
 
     void progress(File work) {
         if (input == null) {
-            File[] parts = work.listFiles((dir, name) -> name.endsWith(".webm.part") || name.endsWith(".m4a.part"));
-            if (parts != null && parts.length == 1 && parts[0].length() >= 8192) attach(parts[0]);
+            // A fast transfer may have renamed the part by the first progress callback.
+            File[] parts = work.listFiles((dir, name) -> name.endsWith(".webm.part") || name.endsWith(".m4a.part")
+                    || name.endsWith(".webm") || name.endsWith(".m4a"));
+            if (parts != null && parts.length == 1 && parts[0].length() > 0) attach(parts[0]);
         }
         synchronized (this) { notifyAll(); }
     }

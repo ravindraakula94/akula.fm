@@ -16,6 +16,9 @@ import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.junit.Test;
@@ -25,6 +28,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Collections;
@@ -36,6 +40,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class CoverMigrationTest {
     private final Instrumentation instr = InstrumentationRegistry.getInstrumentation();
@@ -110,6 +115,200 @@ public class CoverMigrationTest {
             assertArrayEquals(before, sha(song));
             assertFalse(marks().contains(mark(song)));
         } finally { cleanUp(song, null); }
+    }
+
+    @Test public void pendingChoiceSurvivesRestartAndWaitsForAllReaders() throws Exception {
+        Uri song = publish("pulse.m4a", "audio/mp4");
+        PlaybackFiles files = new PlaybackFiles(() -> {});
+        PendingCovers edits = new PendingCovers(ctx, files);
+        Library.Source source = null;
+        try {
+            Library.Scan raw = scan(song);
+            Track track = raw.byUri().get(song.toString());
+            source = raw.info(track).source();
+            TrackCredits credits = new TrackCredits(ctx);
+            credits.apply(raw);
+            credits.saveManual(track, "Kept title", "Kept artist", "Kept album");
+            PendingCovers.Target target = new PendingCovers.Target(track, raw.info(track));
+            byte[] before = sha(song), audio = samples(song);
+            Artwork.Cover first = new Artwork.Cover(jpeg(), 24, 24);
+            Artwork.remember(ctx, song, first);
+            assertEquals("Unknown player state must defer", CoverEmbedder.Status.DEFERRED,
+                    edits.apply(new PendingCovers.Request(target, first), true).status());
+            File old = PendingCovers.image(ctx, song);
+            assertArrayEquals(first.jpeg(), Files.readAllBytes(old.toPath()));
+            files.current(song);
+            Artwork.Cover last = new Artwork.Cover(jpeg(Color.BLUE), 24, 24);
+            assertEquals(CoverEmbedder.Status.DEFERRED, edits.apply(new PendingCovers.Request(target, last), true).status());
+            assertFalse(old.exists());
+            CoverMigration.migrate(ctx, Collections::emptySet);
+            assertArrayEquals(last.jpeg(), Files.readAllBytes(PendingCovers.image(ctx, song).toPath()));
+            assertArrayEquals(before, sha(song));
+
+            PendingCovers restarted = new PendingCovers(ctx, files);
+            restarted.recover(raw);
+            restarted.drain();
+            files.retain(song);
+            files.retain(song);
+            files.current(null);
+            files.release(song);
+            restarted.drain();
+            assertArrayEquals("A preloaded period or closing loader still owns the file", before, sha(song));
+            files.release(song);
+            restarted.drain();
+            assertArrayEquals(last.jpeg(), picture(song));
+            assertFalse(PendingCovers.has(ctx, song));
+            assertFalse(Artwork.coverFile(ctx, song).exists());
+            assertArrayEquals(audio, samples(song));
+            assertEquals("Kept title", new TrackCredits(ctx).apply(scan(song)).byUri().get(song.toString()).title());
+        } finally {
+            edits.forget(song);
+            cleanUp(song, source);
+        }
+    }
+
+    @Test public void changedFileIsNotOverwrittenAndSavedCoverCanBeRetried() throws Exception {
+        File file = new File(ctx.getCacheDir(), UUID.randomUUID() + ".m4a");
+        Uri uri = Uri.fromFile(file);
+        PlaybackFiles files = new PlaybackFiles(() -> {});
+        PendingCovers edits = new PendingCovers(ctx, files);
+        try (InputStream in = instr.getContext().getAssets().open("audio/pulse.m4a")) {
+            Files.copy(in, file.toPath());
+            Track track = new Track(uri, "File", "", "", 0);
+            long modified = file.lastModified();
+            Library.Source source = new Library.Source(uri.toString(), file.length(), modified / 1000, Long.toString(modified));
+            PendingCovers.Target target = new PendingCovers.Target(track, Library.local(source, "", "", false));
+            byte[] chosen = jpeg(), original = Files.readAllBytes(file.toPath());
+            files.current(uri);
+            assertEquals(CoverEmbedder.Status.DEFERRED, edits.apply(new PendingCovers.Request(target,
+                    new Artwork.Cover(chosen, 24, 24)), true).status());
+            byte[] replacement = {3, 2, 1};
+            Files.write(file.toPath(), replacement);
+            files.current(null);
+            edits.drain();
+            assertArrayEquals(replacement, Files.readAllBytes(file.toPath()));
+            assertFalse(PendingCovers.problem(ctx, uri).isEmpty());
+            assertArrayEquals(chosen, Files.readAllBytes(PendingCovers.image(ctx, uri).toPath()));
+            Files.write(file.toPath(), original);
+            assertTrue(file.setLastModified(modified));
+            edits.drain();
+            assertArrayEquals("Don't retry an error on every event", original, Files.readAllBytes(file.toPath()));
+            assertEquals(CoverEmbedder.Status.EMBEDDED, edits.apply(new PendingCovers.Request(target, null), true).status());
+            assertArrayEquals(chosen, picture(uri));
+            assertFalse(PendingCovers.has(ctx, uri));
+        } finally {
+            edits.forget(uri);
+            file.delete();
+        }
+    }
+
+    @Test public void lateAliasReaderBlocksWriteBackButIdleSongEmbedsNormally() throws Exception {
+        Uri song = publish("pulse.m4a", "audio/mp4");
+        try {
+            Library.Scan raw = scan(song);
+            Track track = raw.byUri().get(song.toString());
+            Uri folder = Uri.parse("content://com.android.externalstorage.documents/tree/primary/document/primary%3Asong");
+            PlaybackFiles files = new PlaybackFiles(() -> {});
+            files.library(new Library.Scan(raw.tracks(), Collections.singletonMap(folder.toString(), track), ""));
+            files.current(Uri.parse("content://media/external_primary/audio/media/0"));
+            PendingCovers.Target target = new PendingCovers.Target(track, raw.info(track));
+            Artwork.Cover chosen = new Artwork.Cover(jpeg(), 24, 24);
+            byte[] before = sha(song);
+            assertTrue(files.idle(song));
+            files.retain(folder);
+            CoverEmbedder.Outcome late = CoverEmbedder.embed(ctx, track, target.info().source(), chosen,
+                    false, null, files);
+            assertEquals(CoverEmbedder.Status.DEFERRED, late.status());
+            assertArrayEquals(before, sha(song));
+            files.release(folder);
+            PendingCovers edits = new PendingCovers(ctx, files);
+            assertEquals(CoverEmbedder.Status.EMBEDDED, edits.apply(new PendingCovers.Request(target, chosen), true).status());
+            assertArrayEquals(chosen.jpeg(), picture(song));
+            assertFalse(PendingCovers.has(ctx, song));
+        } finally { cleanUp(song, null); }
+    }
+
+    @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
+    @Test public void coverSelectionLeavesActivePlaybackAdvancing() throws Exception {
+        Uri song = publish("pulse.m4a", "audio/mp4");
+        PlaybackFiles files = new PlaybackFiles(() -> {});
+        files.current(null); // Only the real Media3 reader protects this song.
+        PendingCovers edits = new PendingCovers(ctx, files);
+        AtomicReference<ExoPlayer> player = new AtomicReference<>();
+        CountDownLatch playing = new CountDownLatch(1);
+        try {
+            Library.Scan raw = scan(song);
+            Track track = raw.byUri().get(song.toString());
+            byte[] before = sha(song);
+            Artwork.Cover chosen = new Artwork.Cover(jpeg(), 24, 24);
+            instr.runOnMainSync(() -> {
+                ExoPlayer p = new ExoPlayer.Builder(ctx).setMediaSourceFactory(files.sources(ctx)).build();
+                player.set(p);
+                p.addListener(new Player.Listener() {
+                    @Override public void onIsPlayingChanged(boolean active) { if (active) playing.countDown(); }
+                });
+                p.setVolume(0);
+                p.setMediaItem(MediaItem.fromUri(song));
+                p.prepare();
+                p.play();
+            });
+            assertTrue("Playback did not start", playing.await(10, TimeUnit.SECONDS));
+            PendingCovers.Target target = new PendingCovers.Target(track, raw.info(track));
+            assertEquals(CoverEmbedder.Status.DEFERRED, edits.apply(new PendingCovers.Request(target, chosen), true).status());
+            assertArrayEquals(before, sha(song));
+            CountDownLatch advanced = new CountDownLatch(1);
+            instr.runOnMainSync(() -> {
+                ExoPlayer p = player.get();
+                p.createMessage((type, payload) -> advanced.countDown()).setPosition(p.getCurrentPosition() + 300).send();
+            });
+            assertTrue("Playback stalled after cover selection", advanced.await(5, TimeUnit.SECONDS));
+        } finally {
+            if (player.get() != null) instr.runOnMainSync(player.get()::release);
+            edits.forget(song);
+            cleanUp(song, null);
+        }
+    }
+
+    @Test public void pausedPlayerShowsPrivateCoverThenEmbedsOnRelease() throws Exception {
+        Uri song = publish("pulse.m4a", "audio/mp4");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            byte[] original = sha(song), chosen = jpeg(Color.BLUE);
+            AtomicReference<Track> track = new AtomicReference<>();
+            long deadline = SystemClock.elapsedRealtime() + 15_000;
+            while (track.get() == null && SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity(a -> {
+                    if (a.player.queued() != null) track.set(a.trackFor(song.toString()));
+                });
+                SystemClock.sleep(50);
+            }
+            assertNotNull(track.get());
+            scenario.onActivity(a -> {
+                a.player.play(Collections.singletonList(track.get()), track.get());
+                a.player.pauseForPreview();
+            });
+            while (PlaybackFiles.LIVE.idle(song) && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50);
+            assertFalse(PlaybackFiles.LIVE.idle(song));
+            AtomicReference<CoverEmbedder.Outcome> saved = new AtomicReference<>();
+            scenario.onActivity(a -> a.embedTrackCover(track.get(), new Artwork.Cover(chosen, 24, 24), saved::set));
+            AtomicReference<Bitmap> displayed = new AtomicReference<>();
+            while (displayed.get() == null && SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity(a -> displayed.set(a.player.artwork.current()));
+                SystemClock.sleep(50);
+            }
+            assertNotNull(saved.get());
+            assertEquals(CoverEmbedder.Status.DEFERRED, saved.get().status());
+            assertNotNull(displayed.get());
+            assertTrue(Color.blue(displayed.get().getPixel(0, 0)) > 240);
+            assertArrayEquals(original, sha(song));
+            scenario.onActivity(a -> a.player.remove(song.toString()));
+            deadline = SystemClock.elapsedRealtime() + 20_000;
+            while (PendingCovers.has(ctx, song) && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50);
+            assertFalse(PendingCovers.has(ctx, song));
+            assertArrayEquals(chosen, picture(song));
+        } finally {
+            new PendingCovers(ctx, PlaybackFiles.LIVE).forget(song);
+            cleanUp(song, null);
+        }
     }
 
     @Test public void rewrittenSongsKeepTheirLookupResults() throws Exception {
@@ -217,9 +416,10 @@ public class CoverMigrationTest {
     private SharedPreferences marks() { return ctx.getSharedPreferences(CoverMigration.PREFS, Context.MODE_PRIVATE); }
     private String mark(Uri song) { return Artwork.coverDirectory(ctx).getName() + ":" + ContentUris.parseId(song); }
 
-    private static byte[] jpeg() {
+    private static byte[] jpeg() { return jpeg(Color.rgb(200, 40, 90)); }
+    private static byte[] jpeg(int color) {
         Bitmap image = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
-        image.eraseColor(Color.rgb(200, 40, 90));
+        image.eraseColor(color);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         assertTrue(image.compress(Bitmap.CompressFormat.JPEG, 90, out));
         return out.toByteArray();

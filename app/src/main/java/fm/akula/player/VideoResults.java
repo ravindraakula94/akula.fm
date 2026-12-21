@@ -161,8 +161,10 @@ final class VideoResults extends BaseAdapter {
             int width = Math.min(140, Math.max(88, ui.ctx.getResources().getConfiguration().screenWidthDp / 3));
             FrameLayout frame = new FrameLayout(ui.ctx);
             frame.addView(image, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-            youtube = ui.icon(Glyph.Mark.OPEN_VIDEO, "Open on YouTube", 26, Ui.INK, Color.TRANSPARENT, this::openYouTube);
-            youtube.setBackground(new InsetDrawable(ui.press(0xd9101718, 12), ui.dp(6)));
+            youtube = ui.icon(Glyph.Mark.OPEN_VIDEO, "Open on YouTube", 22, Ui.INK, Color.TRANSPARENT, this::openYouTube);
+            // Keep the 30dp badge aligned with the duration label inside the 48dp tap target.
+            youtube.setBackground(new InsetDrawable(ui.press(0xd9101718, 10),
+                    ui.dp(13), ui.dp(5), ui.dp(5), ui.dp(13)));
             frame.addView(youtube, new FrameLayout.LayoutParams(ui.dp(48), ui.dp(48), Gravity.TOP | Gravity.END));
             length = ui.text("", 11, Ui.INK);
             length.setIncludeFontPadding(false);
@@ -195,7 +197,7 @@ final class VideoResults extends BaseAdapter {
         private void openYouTube() {
             Uri watch = Uri.parse("https://www.youtube.com/watch?v=" + Uri.encode(video.id()));
             try {
-                ui.ctx.startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW, watch), "Open on YouTube"));
+                ui.ctx.startActivity(new Intent(Intent.ACTION_VIEW, watch));
             } catch (ActivityNotFoundException e) {
                 Toast.makeText(ui.ctx, "No app can open YouTube.", Toast.LENGTH_SHORT).show();
             }

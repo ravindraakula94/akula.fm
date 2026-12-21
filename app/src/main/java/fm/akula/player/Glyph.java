@@ -60,12 +60,11 @@ final class Glyph extends Drawable {
         switch (mark) {
             case PLAY -> play(c, 6, 3.5f, 14.5f, 17);
             case OPEN_VIDEO -> {
-                play(c, 7, 10, 6, 7);
                 pen.setStyle(Paint.Style.STROKE);
-                path.rewind(); path.moveTo(12, 6); path.lineTo(5, 6); path.quadTo(2, 6, 2, 9);
-                path.lineTo(2, 18); path.quadTo(2, 21, 5, 21); path.lineTo(16, 21);
-                path.quadTo(19, 21, 19, 18); path.lineTo(19, 13); c.drawPath(path, pen);
-                line(c, 14, 10, 22, 2); line(c, 15, 2, 22, 2, 22, 9);
+                path.rewind(); path.moveTo(11, 5); path.lineTo(5, 5); path.quadTo(3, 5, 3, 7);
+                path.lineTo(3, 19); path.quadTo(3, 21, 5, 21); path.lineTo(17, 21);
+                path.quadTo(19, 21, 19, 19); path.lineTo(19, 13); c.drawPath(path, pen);
+                line(c, 10, 14, 21, 3); line(c, 14, 3, 21, 3, 21, 10);
             }
             case PAUSE -> {
                 c.drawRoundRect(5, 4, 10.1f, 20, 1, 1, pen);
@@ -108,8 +107,11 @@ final class Glyph extends Drawable {
             }
             case DOWNLOAD -> {
                 pen.setStyle(Paint.Style.STROKE);
-                line(c, 12, 3, 12, 15); line(c, 7, 10, 12, 15, 17, 10);
-                line(c, 4, 16, 4, 20, 20, 20, 20, 16);
+                float strokeWidth = pen.getStrokeWidth();
+                pen.setStrokeWidth(2.2f);
+                line(c, 12, 3, 12, 15); line(c, 6.5f, 9.5f, 12, 15, 17.5f, 9.5f);
+                line(c, 5, 20, 19, 20);
+                pen.setStrokeWidth(strokeWidth);
             }
             case DOWNLOAD_RING -> {
                 pen.setStyle(Paint.Style.STROKE);

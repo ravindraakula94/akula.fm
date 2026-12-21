@@ -1,8 +1,10 @@
 package fm.akula.player;
 
+import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -10,12 +12,16 @@ import android.os.Looper;
 import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.core.view.OneShotPreDrawListener;
 import org.json.JSONException;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -66,6 +72,7 @@ final class ThumbnailPicker {
     };
     private final List<String> logLines = new ArrayList<>();
     private final Map<String, TileView> tilesById = new HashMap<>();
+    private final List<TileView> firstResults = new ArrayList<>(2);
 
     private final LinearLayout root;
     private final Button generateButton;
@@ -78,6 +85,9 @@ final class ThumbnailPicker {
     private List<YouTube.Video> candidates = Collections.emptyList();
     private String selectedId = "";
     private int generation;
+    private int pendingImages;
+    private int revealStartY;
+    private ValueAnimator revealScroll;
     private boolean busy;
     private boolean logExpanded;
     private boolean closed;
@@ -176,6 +186,14 @@ final class ThumbnailPicker {
             return;
         }
         int ticket = generation;
+        // Let removing the previous grid clamp the scroll position before watching for user movement.
+        if (root.isAttachedToWindow()) {
+            OneShotPreDrawListener.add(root, () -> {
+                if (ticket != generation) return;
+                ScrollView scroll = scrollParent();
+                if (scroll != null) revealStartY = scroll.getScrollY();
+            });
+        }
         setStatus("Searching thumbnails\u2026");
         activeTask = control.submit(() -> {
             try {
@@ -239,6 +257,11 @@ final class ThumbnailPicker {
     /** Cancels in-flight search, image loading, and cover fetch tasks. */
     void cancel() {
         generation++;
+        firstResults.clear();
+        if (revealScroll != null) {
+            revealScroll.cancel();
+            revealScroll = null;
+        }
         if (activeTask != null) {
             activeTask.cancel(true);
             activeTask = null;
@@ -257,18 +280,19 @@ final class ThumbnailPicker {
     }
 
     private void loadThumbnails(int ticket, List<YouTube.Video> videos) {
+        pendingImages = videos.size();
         for (int i = 0; i < videos.size(); i++) {
             final int index = i;
             final YouTube.Video video = videos.get(i);
             final String url = video.thumbnail();
             if (url == null || url.isEmpty()) {
                 addLog("Thumbnail " + (index + 1) + ": missing thumbnail URL.");
+                finishThumbnail(ticket, video, null);
                 continue;
             }
             Bitmap existing = cache.get(url);
             if (existing != null) {
-                TileView tile = tilesById.get(video.id());
-                if (tile != null) tile.setBitmap(existing);
+                finishThumbnail(ticket, video, existing);
                 continue;
             }
             imageTasks.add(images.submit(() -> {
@@ -279,8 +303,7 @@ final class ThumbnailPicker {
                     main.post(() -> {
                         if (closed || ticket != generation) return;
                         cache.put(url, bitmap);
-                        TileView tile = tilesById.get(video.id());
-                        if (tile != null) tile.setBitmap(bitmap);
+                        finishThumbnail(ticket, video, bitmap);
                     });
                 } catch (IOException | RuntimeException e) {
                     if (Thread.currentThread().isInterrupted()) return;
@@ -289,10 +312,81 @@ final class ThumbnailPicker {
                     main.post(() -> {
                         if (closed || ticket != generation) return;
                         addLog("Thumbnail " + (index + 1) + ": " + reason);
+                        finishThumbnail(ticket, video, null);
                     });
                 }
             }));
         }
+    }
+
+    private void finishThumbnail(int ticket, YouTube.Video video, Bitmap bitmap) {
+        pendingImages--;
+        TileView tile = tilesById.get(video.id());
+        boolean loaded = tile != null && bitmap != null;
+        if (loaded) tile.setBitmap(bitmap);
+        if (firstResults.size() == 2) return;
+        if (loaded && !firstResults.contains(tile)) firstResults.add(tile);
+        if (firstResults.isEmpty() || (firstResults.size() < 2 && pendingImages > 0)) return;
+        if (!grid.isAttachedToWindow()) return;
+
+        // Cached images can arrive before the new rows have been measured.
+        OneShotPreDrawListener.add(firstResults.get(0), () -> {
+            if (closed || ticket != generation || !grid.isShown()) return;
+            ScrollView scroll = scrollParent();
+            if (scroll == null || scroll.getScrollY() != revealStartY) return;
+            Rect target = new Rect(), bounds = new Rect();
+            for (TileView result : firstResults) {
+                result.getDrawingRect(bounds);
+                scroll.offsetDescendantRectToMyCoords(result, bounds);
+                target.union(bounds);
+            }
+            revealScroll = scrollToReveal(scroll, target);
+        });
+    }
+
+    private ScrollView scrollParent() {
+        for (ViewParent parent = root.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof ScrollView scroll) return scroll;
+        }
+        return null;
+    }
+
+    static ValueAnimator scrollToReveal(ScrollView scroll, Rect target) {
+        int start = scroll.getScrollY();
+        int top = start + scroll.getPaddingTop();
+        int bottom = start + scroll.getHeight() - scroll.getPaddingBottom();
+        int dy;
+        if (target.bottom > bottom && target.top > top) {
+            dy = Math.min(target.bottom - bottom, target.top - top);
+        } else if (target.top < top && target.bottom < bottom) {
+            dy = Math.max(target.top - top, target.bottom - bottom);
+        } else {
+            return null;
+        }
+        if (!ValueAnimator.areAnimatorsEnabled() || !scroll.isSmoothScrollingEnabled()) {
+            scroll.scrollBy(0, dy);
+            return null;
+        }
+
+        // ScrollView.smoothScrollBy can jump instead when requests arrive close together.
+        ValueAnimator motion = ValueAnimator.ofInt(start, start + dy);
+        motion.setDuration(320);
+        motion.setInterpolator(new DecelerateInterpolator());
+        motion.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            private int expectedY = start;
+
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                // Yield to touch, keyboard and accessibility scrolling without replacing host listeners.
+                if (!scroll.isShown() || scroll.getScrollY() != expectedY) {
+                    animation.cancel();
+                    return;
+                }
+                expectedY = (int) animation.getAnimatedValue();
+                scroll.scrollTo(scroll.getScrollX(), expectedY);
+            }
+        });
+        motion.start();
+        return motion;
     }
 
     private void selectCandidate(YouTube.Video video) {
@@ -360,8 +454,6 @@ final class ThumbnailPicker {
                     tile.setSelectedState(video.id().equals(selectedId));
                     tile.setEnabled(!busy);
                     tile.setOnClickListener(v -> selectCandidate(video));
-                    Bitmap existing = video.thumbnail() == null ? null : cache.get(video.thumbnail());
-                    if (existing != null) tile.setBitmap(existing);
                     tilesById.put(video.id(), tile);
                     row.addView(tile, lp);
                 } else {

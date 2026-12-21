@@ -3,8 +3,11 @@ package fm.akula.player;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import java.util.HashMap;
 import java.util.Map;
@@ -79,14 +82,25 @@ final class AudioPreview implements Player.Listener {
         }
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     private void play(Tile tile) {
         selected = tile;
         ctx.player.pauseForPreview();
+        // Start with the first playable samples, but keep Media3's recovery buffer after a stall.
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMsForLocalPlayback(
+                        DefaultLoadControl.DEFAULT_MIN_BUFFER_FOR_LOCAL_PLAYBACK_MS,
+                        DefaultLoadControl.DEFAULT_MAX_BUFFER_FOR_LOCAL_PLAYBACK_MS, 0,
+                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_FOR_LOCAL_PLAYBACK_MS)
+                .build();
         player = new ExoPlayer.Builder(ctx)
+                .setMediaSourceFactory(PlaybackFiles.LIVE.sources(ctx))
+                .setLoadControl(loadControl)
                 .setAudioAttributes(AudioAttributes.DEFAULT, true)
                 .setHandleAudioBecomingNoisy(true)
                 .build();
         player.addListener(this);
+        PlaybackFiles.LIVE.preview(tile.audio);
         downloads.setPreviewSource(player, tile.audio, tile.position);
         player.prepare();
         player.play();
@@ -135,6 +149,7 @@ final class AudioPreview implements Player.Listener {
             player.removeListener(this);
             player.release();
             player = null;
+            PlaybackFiles.LIVE.preview(null);
         }
         selected = null;
     }
