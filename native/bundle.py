@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
-from engine import check_scripts
+from engine import HTTP_NOTICES, check_engine
 
 NATIVE = Path(__file__).resolve().parent
 ROOT = NATIVE.parent
@@ -87,6 +87,8 @@ def check_shape(payloads):
     )}
     if missing := required - payloads.keys():
         raise ValueError(f"Missing JS runtime notices: {sorted(missing)}")
+    if missing := {f"{LEGAL}http/{name}" for name in HTTP_NOTICES} - payloads.keys():
+        raise ValueError(f"Missing HTTP transport notices: {sorted(missing)}")
 
 
 def check_elf(path, abi):
@@ -126,7 +128,7 @@ def inventory(runtime):
         with ZipFile(paths[f"assets/runtime/{name}"]) as z:
             entries = unique_entries(z)
             if name == "yt-dlp.zip":
-                check_scripts(z)
+                check_engine(z)
             if not required.issubset(entries):
                 raise ValueError(f"Incomplete {name}: missing {required - entries.keys()}")
             for entry in entries:

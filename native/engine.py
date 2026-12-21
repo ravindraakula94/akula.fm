@@ -1,4 +1,4 @@
-"""Package stock yt-dlp and the two digest-approved, fully local EJS resources."""
+"""Package stock yt-dlp, the pooled HTTP transport and the two approved local EJS resources."""
 import base64
 import hashlib
 import json
@@ -17,11 +17,28 @@ SCRIPTS = {
                                  "294c720e9b65427d560a35aa1ce6af19ef854d9126a05ca00afe03f72047733",
 }
 
+HTTP_PACKAGES = {
+    "requests": ("2.34.2", "src/", ("LICENSE", "NOTICE")),
+    "urllib3": ("2.8.1", "src/", ("LICENSE.txt",)),
+    "charset_normalizer": ("3.5.3", "src/", ("LICENSE",)),
+    "idna": ("3.22", "", ("LICENSE.md",)),
+}
+HTTP_NOTICES = {"NOTICE.txt"} | {
+    f"{name}-{file}" for name, (_, _, licenses) in HTTP_PACKAGES.items() for file in licenses
+}
 
-def check_scripts(engine):
-    names = {p for p in engine.namelist() if p.endswith((".js", ".mjs", ".cjs"))}
-    if names != SCRIPTS.keys():
-        raise ValueError(f"Incorrect local EJS resources: {sorted(names ^ SCRIPTS.keys())}")
+
+def check_engine(engine):
+    entries = set(engine.namelist())
+    required = {f"{name}/__init__.py" for name in HTTP_PACKAGES} | {
+        "yt_dlp/__main__.py", "yt_dlp/networking/_requests.py", "requests/certs.py", "urllib3/poolmanager.py",
+    }
+    if missing := required - entries:
+        raise ValueError(f"Incomplete yt-dlp transport: {sorted(missing)}")
+    packages = {"yt_dlp", *HTTP_PACKAGES}
+    resources = {p for p in entries if not p.endswith(".py") or p.partition("/")[0] not in packages}
+    if resources != SCRIPTS.keys():
+        raise ValueError(f"Incorrect yt-dlp resources: {sorted(resources ^ SCRIPTS.keys())}")
     for name, expected in SCRIPTS.items():
         if hashlib.sha3_512(engine.read(name)).hexdigest() != expected:
             raise ValueError(f"Unrecognized local EJS resource: {name}")
@@ -32,6 +49,36 @@ def write_entry(archive, name, data):
     entry.create_system = 3
     entry.external_attr = 0o100644 << 16
     archive.writestr(entry, data, ZIP_DEFLATED, compresslevel=9)
+
+
+def add_http(engine, sources, notices):
+    notices.mkdir(parents=True, exist_ok=True)
+    for package, (version, layout, licenses) in HTTP_PACKAGES.items():
+        release = f"{package}-{version}"
+        prefix = f"{release}/{layout}"
+        with tarfile.open(sources / f"{release}.tar.gz") as archive:
+            for file in licenses:
+                (notices / f"{package}-{file}").write_bytes(archive.extractfile(f"{release}/{file}").read())
+            for member in sorted(archive, key=lambda entry: entry.name):
+                if not (member.isfile() and member.name.startswith(prefix + package + "/")
+                        and member.name.endswith(".py")):
+                    continue
+                name = member.name.removeprefix(prefix)
+                data = archive.extractfile(member).read()
+                if name == "requests/certs.py":
+                    # Requests explicitly supports redirecting where() in managed distributions.
+                    default = b"from certifi import where"
+                    if data.count(default) != 1:
+                        raise ValueError("Review Requests CA bundle selection for this source revision")
+                    data = data.replace(default, b'''# Modified by akula.fm to use the app's Android trust anchors.
+import os
+
+
+def where() -> str:
+    return os.environ.get("SSL_CERT_FILE", "")
+''')
+                write_entry(engine, name, data)
+    (notices / "NOTICE.txt").write_bytes(Path(__file__).with_name("http-NOTICE.txt").read_bytes())
 
 
 def ejs_notices(sources, notices):
@@ -82,9 +129,10 @@ def build(source: Path, assets: Path) -> None:
                 if name.parts[0] == "yt_dlp" and (name.suffix == ".py" or name.as_posix() in SCRIPTS):
                     write_entry(engine, name.as_posix(), archive.extractfile(member).read())
             write_entry(engine, VENDOR + "yt.solver.lib.js", (source.parent / "yt.solver.lib.js").read_bytes())
+            add_http(engine, source.parent, notices.parent / "http")
         with ZipFile(stage) as engine:
-            check_scripts(engine)
-            if "yt_dlp/__main__.py" not in engine.namelist() or not (notices / "LICENSE").is_file():
+            check_engine(engine)
+            if not (notices / "LICENSE").is_file():
                 raise ValueError("Unexpected yt-dlp source layout")
         stage.replace(out / "yt-dlp.zip")
     finally:

@@ -45,16 +45,6 @@ final class DownloaderRuntime {
     private static volatile Standby standby;
     private static boolean visible;
 
-    // One process, one request. Only imports run before the transfer supplies its
-    // argument list through stdin. No media, network or user state is shared.
-    private static final String PRELOAD = """
-            import json, sys
-            import yt_dlp.extractor.extractors, yt_dlp.extractor.youtube, yt_dlp.extractor.generic
-            request = sys.stdin.buffer.read()
-            if request:
-                yt_dlp.main(json.loads(request))
-            """;
-
     @MainThread static void warmUp(Context app) {
         synchronized (Standby.class) { visible = true; }
         replenish(app);
@@ -90,8 +80,11 @@ final class DownloaderRuntime {
                 String path = modules(app);
                 if (standby != this) return;
                 data = Files.createTempDirectory(app.getCacheDir().toPath(), "discover-runtime-").toFile();
-                child = launch(app, data, path, List.of("-c", PRELOAD), true);
+                // The child inherits this thread's nice value and will handle a foreground tap.
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT);
+                child = launch(app, data, path, List.of(), true);
                 started.countDown();
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
                 // Initialize Android's certificate store in parallel with Python imports.
                 // The transfer still reads fresh roots before it sends any arguments.
                 for (TrustManager manager : trustManagers())
@@ -147,6 +140,8 @@ final class DownloaderRuntime {
         Path cache = app.getCodeCacheDir().toPath();
         Path ready = cache.resolve("downloader");
         if (Files.isRegularFile(ready.resolve("yt_dlp/__main__.py"))
+                && Files.isRegularFile(ready.resolve("requests/__init__.py"))
+                && Files.isRegularFile(ready.resolve("urllib3/__init__.py"))
                 && Files.isRegularFile(ready.resolve("encodings/__init__.py"))) return ready.toString();
 
         // Publish both archives together, never a cancelled or half-installed tree.
@@ -224,6 +219,7 @@ final class DownloaderRuntime {
         if (trace != null) trace.mark(Event.TRUST_READY);
         File bin = new File(app.getApplicationInfo().nativeLibraryDir);
         List<String> command = new ArrayList<>(Arrays.asList("--ignore-config", "--no-cache-dir", "--no-plugin-dirs",
+                "--compat-options", "no-certifi",
                 "--no-remote-components", "--no-js-runtimes", "--js-runtimes",
                 "quickjs:" + new File(bin, "libquickjs.so").getAbsolutePath(),
                 "--ffmpeg-location", new File(bin, "libffmpeg.so").getAbsolutePath()));
@@ -241,7 +237,6 @@ final class DownloaderRuntime {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
         Process child;
         if (preload == null || !preload.isAlive()) {
-            command.addAll(0, List.of("-m", "yt_dlp"));
             child = launch(app, data, pythonPath, command, progress != null);
         } else {
             child = preload;
@@ -274,15 +269,23 @@ final class DownloaderRuntime {
         return tail(stdout).trim();
     }
 
-    private static Process launch(Context app, File data, String path, List<String> args, boolean unbuffered)
+    private static Process launch(Context app, File data, String path, List<String> args, boolean transfer)
             throws IOException {
         File python = new File(app.getApplicationInfo().nativeLibraryDir, "libpython.so");
         List<String> command = new ArrayList<>(List.of(python.getAbsolutePath(), "-S", "-P"));
+        if (transfer) {
+            // No arguments means import now and wait for one JSON request on stdin.
+            File launcher = new File(data, "discover.py");
+            try (InputStream in = app.getAssets().open("discover.py")) {
+                Files.copy(in, launcher.toPath());
+            }
+            command.add(launcher.getAbsolutePath());
+        } else command.addAll(List.of("-m", "yt_dlp"));
         command.addAll(args);
         ProcessBuilder builder = new ProcessBuilder(command).directory(data)
                 .redirectOutput(new File(data, "stdout")).redirectError(new File(data, "stderr"));
         Map<String,String> env = builder.environment();
-        if (unbuffered) env.put("PYTHONUNBUFFERED", "1");
+        if (transfer) env.put("PYTHONUNBUFFERED", "1");
         env.put("PYTHONHOME", data.getAbsolutePath());
         env.put("PYTHONPATH", path);
         env.put("SSL_CERT_FILE", new File(data, "roots.pem").getAbsolutePath());
@@ -296,17 +299,27 @@ final class DownloaderRuntime {
         // Poll a regular file so a silent downloader never blocks cancellation on a pipe read.
         try (InputStream in = new BufferedInputStream(new FileInputStream(stdout))) {
             StringBuilder line = new StringBuilder();
-            boolean done;
+            boolean done, receiving = false;
             do {
-                done = child.waitFor(100, TimeUnit.MILLISECONDS);
+                done = child.waitFor(receiving ? 100 : 25, TimeUnit.MILLISECONDS);
                 for (int b; (b = in.read()) != -1; ) {
                     if (b == '\n') {
-                        if (line.indexOf(PROGRESS) == 0)
+                        if (line.indexOf(PROGRESS) == 0) {
                             progress.accept(parseProgress(line.substring(PROGRESS.length()), trace));
-                        else if (line.indexOf("[youtube] Extracting URL:") == 0) trace.mark(Event.EXTRACTOR_READY);
-                        else if (METADATA.contentEquals(line)) trace.mark(Event.METADATA_READY);
+                            receiving = true;
+                        } else if (line.indexOf("AKULA_STEP:") == 0) {
+                            trace.step(line.toString());
+                        } else if ("AKULA_JS_CPU:UNAVAILABLE".contentEquals(line)) {
+                            trace.mark(Event.JAVASCRIPT_CPU_UNAVAILABLE);
+                        } else if ("AKULA_POOL:READY".contentEquals(line)) {
+                            trace.mark(Event.HTTP_POOL_READY);
+                        } else if ("AKULA_POOL:UNAVAILABLE".contentEquals(line)) {
+                            trace.mark(Event.HTTP_POOL_UNAVAILABLE);
+                            Log.w("AkulaDownload", "Pooled HTTP transport unavailable");
+                        } else if (METADATA.contentEquals(line)) trace.mark(Event.METADATA_READY);
                         else if (FORMAT.contentEquals(line)) trace.mark(Event.FORMAT_SELECTED);
                         else if (TRANSFER.contentEquals(line)) trace.mark(Event.TRANSFER_FINISHED);
+                        else if (line.indexOf("[youtube] ") == 0) markExtraction(line, trace);
                         line.setLength(0);
                     } else if (b != '\r' && line.length() < 128) {
                         line.append((char) b);
@@ -315,6 +328,17 @@ final class DownloaderRuntime {
             } while (!done);
             return child.exitValue();
         }
+    }
+
+    // Only record known stage names; lines can contain a URL or a video ID.
+    private static void markExtraction(StringBuilder line, Trace trace) {
+        if (line.indexOf("[youtube] Extracting URL:") == 0) trace.mark(Event.EXTRACTOR_READY);
+        else if (line.indexOf(": Downloading webpage") >= 0) trace.mark(Event.WATCH_PAGE_REQUEST);
+        else if (line.indexOf(" player API JSON") >= 0) trace.mark(Event.PLAYER_API_REQUEST);
+        else if (line.indexOf(": Downloading player ") >= 0) trace.mark(Event.PLAYER_SCRIPT_REQUEST);
+        else if (line.indexOf("Solving JS challenges using ") >= 0) trace.mark(Event.JAVASCRIPT_STARTED);
+        else if (line.indexOf(": Downloading m3u8") >= 0 || line.indexOf(": Downloading MPD") >= 0)
+            trace.mark(Event.MANIFEST_REQUEST);
     }
 
     private static int parseProgress(String bytes, Trace trace) {

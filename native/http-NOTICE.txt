@@ -1,0 +1,18 @@
+akula.fm Android downloader HTTP transport
+
+Requests 2.34.2 (Apache-2.0; see requests-LICENSE and requests-NOTICE).
+akula.fm changes requests/certs.py's where() to return the Android CA file
+selected by SSL_CERT_FILE, as supported for managed distributions. No
+certifi package or separate CA store is included. yt-dlp is unmodified.
+
+urllib3 2.8.1 (MIT; see urllib3-LICENSE.txt). Its util/ssl_match_hostname.py
+is derived from Python's standard library under the PSF license; see
+../python/CPython-LICENSE.txt.
+
+charset-normalizer 3.5.3 (MIT; see charset_normalizer-LICENSE).
+idna 3.22 (BSD-3-Clause; see idna-LICENSE.md). Its lookup tables use
+Unicode 18.0.0 data (Copyright Unicode, Inc.; see UNICODE LICENSE V3
+in ../ndk/NOTICE and https://www.unicode.org/terms_of_use.html).
+
+The native source distribution includes the upstream source archives,
+including idna's table generator, and the Android packaging changes.

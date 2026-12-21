@@ -109,7 +109,7 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `DISC-07` Discover only searches. A pasted YouTube or web link isn't searched, opened or downloaded; the field asks for a song, artist or album instead.
 - [ ] `DISC-08` Open **Recent downloads** beside Discover to view active and queued work, saved filenames and failures after another search. Retry failed or interrupted saves. Clear finished entries without deleting tracks or cancelling pending work.
 - [ ] `DISC-09` On success, refresh Library so the song saved to `Music/akula.fm` can be played.
-- [ ] `DISC-10` In **Recent downloads**, **Export diagnostics** prompts for an action if none has run. After a preview alone or a save, cancel or save a local JSON report. Check that it contains timings but no song details, links or paths and does not upload anything.
+- [ ] `DISC-10` In **Recent downloads**, **Export diagnostics** prompts for an action if none has run. After a preview alone or a save, cancel or save a local JSON report. Check schema 2 for milestones, repeated request timings and connection status, but no song details, links or paths. Nothing is uploaded automatically.
 
 ## Android playback surfaces
 

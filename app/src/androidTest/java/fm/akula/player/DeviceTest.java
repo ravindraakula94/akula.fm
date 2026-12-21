@@ -463,9 +463,15 @@ public class DeviceTest {
             return showsTime(row, 90) && (showsTime(row, seconds) || showsTime(row, seconds - 1) || showsTime(row, seconds + 1));
         }));
     }
-    private void assertLatestTimings(Event... milestones) throws Exception {
+    private JSONObject latestTrace() throws Exception {
         JSONArray traces = new JSONObject(DiscoverDiagnostics.json(ctx)).getJSONArray("traces");
-        JSONArray events = traces.getJSONObject(traces.length() - 1).getJSONArray("events");
+        return traces.getJSONObject(traces.length() - 1);
+    }
+    private JSONArray latestTimings() throws Exception {
+        return latestTrace().getJSONArray("events");
+    }
+    private void assertLatestTimings(Event... milestones) throws Exception {
+        JSONArray events = latestTimings();
         int next = 0;
         for (int i = 0; i < events.length() && next < milestones.length; i++) {
             if (events.getJSONObject(i).getString("event").equals(milestones[next].name())) next++;
@@ -828,8 +834,107 @@ public class DeviceTest {
         runFixtureFfmpeg(fixture, "-i", high.getAbsolutePath(), "-c:a", "aac", "-b:a", "48k", low.getAbsolutePath());
         return module;
     }
+    private AudioDownload.Engine watchReplay(File fixture) {
+        return (app, work, options, progress, trace) -> {
+            List<String> request = new ArrayList<>(List.of("--plugin-dirs", new File(fixture, "plugins").getPath()));
+            request.addAll(options);
+            request.set(request.size() - 1, "https://www.youtube.com/watch?v=AkulaTest_0");
+            DownloaderRuntime.run(app, work, request, progress, trace);
+        };
+    }
+    @Test public void previewFromResultReachesPlaybackWithOfflineExtractor() throws Exception {
+        File fixture = Files.createTempDirectory(ctx.getCacheDir().toPath(), "watch-play-").toFile();
+        AtomicReference<DiscoverPage> page = new AtomicReference<>();
+        AtomicReference<LinearLayout> root = new AtomicReference<>();
+        String previous = resetDownloads();
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            watchFixture(fixture);
+            find(By.text("Discover")).click();
+            try {
+                activity.onActivity(a -> {
+                    Ui ui = new Ui(a);
+                    YouTube search = new YouTube() {
+                        // A local ID also keeps cover lookup offline.
+                        @Override List<Video> search(String q) { return List.of(new Video("tone", "Test tone", "", "")); }
+                    };
+                    page.set(new DiscoverPage(a, ui, search, watchReplay(fixture)));
+                    root.set(ui.col());
+                    page.get().build(root.get(), "");
+                    showDiscover(a, root.get());
+                    page.get().search("tone");
+                });
+                for (int pass = 1; pass <= 3; pass++) {
+                    find(By.text("Test tone")).click();
+                    await("Preview did not advance", () -> onMain(() -> {
+                        SeekBar bar = firstView(root.get(), SeekBar.class);
+                        return bar != null && bar.getProgress() > 0;
+                    }));
+                    assertLatestTimings(Event.PREVIEW_TAP, Event.EXTRACTOR_READY, Event.METADATA_READY,
+                            Event.FIRST_BYTES, Event.PLAYER_READY, Event.PLAYING);
+                    Log.i("AkulaDeviceTest", "Offline tap to playback " + pass + ": " + latestTimings());
+                    find(By.desc("Close preview Test tone")).click();
+                }
+            } finally {
+                activity.onActivity(a -> { if (page.get() != null) page.get().close(); });
+            }
+        } finally {
+            restoreDownloads(previous);
+            AudioDownload.clean(fixture.toPath());
+        }
+    }
     @Test public void previewStartsTheSelectedAudioWithoutAnExtraMediaRequest() throws Exception {
         replayPreviews(Event.PROCESS_STARTED);
+    }
+    @Test public void previewAndDownloadReuseConnectionsWithinButNotAcrossTransfers() throws Exception {
+        File fixture = Files.createTempDirectory(ctx.getCacheDir().toPath(), "watch-pool-").toFile();
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            File module = watchFixture(fixture);
+            File clients = new File(module, "loopback");
+            AudioDownload.Engine replay = watchReplay(fixture);
+            find(By.text("Discover")).click();
+            find(By.text(ctx.getString(R.string.discover_ready)));
+            for (boolean preview : new boolean[]{true, false}) {
+                Files.write(clients.toPath(), new byte[0]);
+                Event tap = preview ? Event.PREVIEW_TAP : Event.DOWNLOAD_TAP;
+                try (AudioDownload.Prepared audio = AudioDownload.prepare(ctx,
+                        URI.create("https://www.youtube.com/watch?v=AkulaTest_0"), replay, null,
+                        ignored -> {}, null, preview, DiscoverDiagnostics.start(tap))) {
+                    assertArrayEquals(aacSamples(new File(module, "pulse.m4a")), aacSamples(audio.file()));
+                    List<String> ports = Files.readAllLines(clients.toPath());
+                    assertTrue("Expected multiple HTTP requests", ports.size() >= 3);
+                    assertEquals("Server saw more than one TCP connection", 1, ports.stream().distinct().count());
+                    assertLatestTimings(tap, Event.HTTP_POOL_READY, Event.EXTRACTOR_READY, Event.FIRST_BYTES);
+                    JSONObject trace = latestTrace();
+                    assertFalse(trace.toString().contains("private-fixture") || trace.toString().contains("127.0.0.1"));
+                    JSONArray steps = trace.getJSONArray("steps");
+                    int requests = 0, players = 0, bodies = 0, scripts = 0, cpuSamples = 0;
+                    String resource = null;
+                    for (int i = 0; i < steps.length(); i++) {
+                        JSONObject step = steps.getJSONObject(i);
+                        String kind = step.getString("kind");
+                        if (kind.equals("JAVASCRIPT")) scripts++;
+                        else if (kind.equals("JAVASCRIPT_CPU")) {
+                            assertTrue("Expected measurable QuickJS CPU time", step.getLong("durationMs") > 0);
+                            cpuSamples++;
+                        } else if (kind.equals("HTTP_BODY")) {
+                            assertEquals(resource, step.getString("resource"));
+                            bodies++;
+                        } else {
+                            resource = kind;
+                            assertEquals(requests++ == 0 ? "NEW" : "REUSED", step.getString("connection"));
+                            if (kind.equals("WATCH_PAGE")) assertTrue(step.getLong("durationMs") >= 60);
+                            if (kind.equals("PLAYER_API")) players++;
+                        }
+                    }
+                    assertEquals(ports.size(), requests);
+                    assertTrue("Missing repeated API timings", players >= 2);
+                    assertTrue("Missing response body timings", bodies > 0);
+                    assertEquals(1, scripts);
+                    assertEquals(scripts, cpuSamples);
+                    Log.i("AkulaDeviceTest", "Pooled transfer: " + trace);
+                }
+            }
+        } finally { AudioDownload.clean(fixture.toPath()); }
     }
     @Test public void discoverReplenishesThePreloadedInterpreterForAnotherTransfer() throws Exception {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
@@ -842,11 +947,7 @@ public class DeviceTest {
         File fixture = Files.createTempDirectory(ctx.getCacheDir().toPath(), "watch-preview-").toFile();
         try {
             File module = watchFixture(fixture);
-            AudioDownload.Engine replay = (app, work, options, progress, trace) -> {
-                List<String> request = new ArrayList<>(List.of("--plugin-dirs", new File(fixture, "plugins").getPath()));
-                request.addAll(options);
-                DownloaderRuntime.run(app, work, request, progress, trace);
-            };
+            AudioDownload.Engine replay = watchReplay(fixture);
             File requests = new File(module, "media-requests");
             for (int pass = 1; pass <= 2; pass++) {
                 Files.deleteIfExists(requests.toPath());
@@ -858,8 +959,9 @@ public class DeviceTest {
                         DiscoverDiagnostics.start(Event.PREVIEW_TAP))) {
                     assertArrayEquals(aacSamples(new File(module, "pulse.m4a")), aacSamples(audio.file()));
                     assertEquals(List.of("/140.m4a"), Files.readAllLines(requests.toPath()));
+                    assertFalse("Preview requested unrelated watch details", new File(module, "extra-watch-request").exists());
                     assertLatestTimings(Event.PREVIEW_TAP, Event.MODULES_READY, Event.TRUST_READY,
-                            process, Event.EXTRACTOR_READY, Event.METADATA_READY,
+                            process, Event.EXTRACTOR_READY, Event.WATCH_PAGE_REQUEST, Event.PLAYER_API_REQUEST, Event.METADATA_READY,
                             Event.FORMAT_SELECTED, Event.FIRST_BYTES, Event.TRANSFER_FINISHED,
                             Event.PROCESS_FINISHED, Event.FILE_READY, Event.PREPARED);
                     assertTrue(firstProgress.get() >= start);
@@ -987,16 +1089,21 @@ public class DeviceTest {
     @Test public void livePublicWatchLinkPreparesAudioPreview() throws Exception {
         Assume.assumeTrue("Opt in to a real Blender Foundation YouTube preview with liveYoutubeSmoke=true",
                 "true".equals(InstrumentationRegistry.getArguments().getString("liveYoutubeSmoke")));
-        try (AudioDownload.Prepared audio = AudioDownload.prepare(ctx, URI.create("https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
-                DownloaderRuntime::run, null, ignored -> {}, null, true, DiscoverDiagnostics.start(Event.PREVIEW_TAP))) {
-            ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());
-            try { assertDecodes(player, Uri.fromFile(audio.file()), "live public audio preview"); }
-            finally { onMain(() -> { player.release(); return null; }); }
-        } catch (java.io.IOException e) {
-            Log.i("AkulaDeviceTest", "Live preview outcome: " + e.getMessage());
-            Assume.assumeFalse("YouTube explicitly denied an unauthenticated preview on this test network",
-                    "YouTube requires sign-in or verification for this video. Nothing was saved.".equals(e.getMessage()));
-            throw e;
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            find(By.text("Discover")).click();
+            find(By.text(ctx.getString(R.string.discover_ready)));
+            try (AudioDownload.Prepared audio = AudioDownload.prepare(ctx, URI.create("https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
+                    DownloaderRuntime::run, null, ignored -> {}, null, true, DiscoverDiagnostics.start(Event.PREVIEW_TAP))) {
+                ExoPlayer player = onMain(() -> new ExoPlayer.Builder(ctx).build());
+                try { assertDecodes(player, Uri.fromFile(audio.file()), "live public audio preview"); }
+                finally { onMain(() -> { player.release(); return null; }); }
+            } catch (java.io.IOException e) {
+                Assume.assumeFalse("YouTube explicitly denied an unauthenticated preview on this test network",
+                        "YouTube requires sign-in or verification for this video. Nothing was saved.".equals(e.getMessage()));
+                throw e;
+            } finally {
+                Log.i("AkulaDeviceTest", "Live preview timings: " + latestTrace());
+            }
         }
     }
     @Test public void livePublicWatchLinkSavesPlayableAudioWithoutSearchKey() throws Exception {

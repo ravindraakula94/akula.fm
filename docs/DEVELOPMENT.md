@@ -151,7 +151,11 @@ The reader opens on the first available bytes, even without a known total.
 Preview playback starts as soon as Media3 can decode audio, without a minimum
 startup buffer. The normal recovery buffer still applies after a stall.
 Previews use yt-dlp's default format checks instead of forcing a separate
-test request for every selection. Direct saves still check the selected format.
+test request for every selection. They also skip the extra watch-details
+request when the page lacks optional initial data, not the player requests.
+Direct saves still check the selected format and retain the metadata fallback.
+While the selected preview waits for data, Media3 can be built on the next
+idle UI turn. Audio focus and pausing library playback wait for a source.
 The reader waits at the current end of the file until more bytes arrive or
 the transfer ends. Its open descriptor stays valid across renames and remuxes.
 Other formats and files with late indexes may need the full download; playback
@@ -162,7 +166,7 @@ a background worker prepares the bundled Python and yt-dlp modules in
 Android's private code cache. Building the hidden page does nothing. Android
 can clear the cache, including on upgrades. It holds no media or responses.
 
-Discover starts one waiting Python process to import the extractors locally
+Discover starts one normal-priority waiting Python process to import the extractors locally
 without a URL or network request. In parallel it initializes Android's trust
 store. Each actual transfer reads fresh roots and has its own working directory
 and logs. A waiting process accepts exactly one JSON argument list on stdin,
@@ -170,6 +174,13 @@ runs the normal CLI and exits. A concurrent transfer or one without a standby
 can still launch on demand. While Discover is visible, a search or a finished
 transfer prepares the next process. Leaving Discover, backgrounding the app
 or 60 seconds idle releases the standby, not an active save.
+
+Both transfer paths use [discover.py](../app/src/main/assets/discover.py).
+yt-dlp's Requests handler pools connections with urllib3 within one transfer.
+It can reuse a live connection to the same origin after consuming a response.
+It does not share connections, cookies or player data across jobs. The CLI
+uses `no-certifi` so its verifying TLS context loads the per-job Android
+trust roots via `SSL_CERT_FILE`, rather than a separate CA bundle.
 
 Tap an arrow to queue a save. A pending or ready preview is reused, so saving
 a ready song requires only local publication to MediaStore. Other transfers
@@ -204,21 +215,52 @@ Use **Recent downloads → Export diagnostics** after reproducing a delay.
 The Android local document picker saves a snapshot, not an ongoing log.
 Opening the picker can stop a preview, so wait for playback or failure first.
 No report is sent automatically. The latest 20 attempts live in memory only;
-activity recreation keeps them, process death clears them. Schema 1 contains
+activity recreation keeps them, process death clears them. Schema 2 contains
 `appVersion`, `sdk` and `traces`. Each trace has a process-local `id` and
 ordered `events` with an enum `event` and elapsed `ms` since the initiating
 action. Only the first occurrence of each milestone is recorded. A shared
 transfer includes both actions, so measure from the relevant tap. Never add
 user input, media identifiers, URLs, paths, raw output or exception text.
 
+`steps` keeps the first 64 measured operations per trace, **including repeats**.
+`droppedSteps` counts excess operations. Each step records a fixed `kind`,
+`connection`, `durationMs` measured by the worker and `ms` when Android
+observed the result. Use `durationMs` rather than subtracting nearby
+events. Concurrent operations can overlap; do not sum them as elapsed time.
+
+- `HTTP_POOL_READY` means the pooled handler is registered, not that a socket
+  has already been reused. `HTTP_POOL_UNAVAILABLE` means the expected handler
+  was missing. Check `NEW` versus `REUSED` on subsequent HTTP steps.
+- `WATCH_PAGE`, `WATCH_DETAILS`, `PLAYER_API`, `PLAYER_SCRIPT`, `MANIFEST`,
+  `MEDIA` and `OTHER_HTTP` measure individual attempts through response headers
+  or failure, including connection setup where needed. `HTTP_BODY` separately
+  times whole-body reads including decompression, not streamed media chunks.
+  Its optional `resource` uses the same fixed request categories, so a body
+  can be identified even when other requests are in progress.
+- `JAVASCRIPT` measures elapsed time waiting for the QuickJS script subprocess.
+  Compare it with `JAVASCRIPT_CPU` (user plus system CPU time), **not** their
+  sum. The CPU counter includes the lifetime of children reaped during the
+  wait, including startup and any overlapping child that exited, so it can
+  exceed elapsed time. Similar values point to CPU work; a much smaller CPU
+  value can indicate scheduling or I/O, not necessarily a deliberate wait.
+  `JAVASCRIPT_CPU_UNAVAILABLE`
+  means the worker could not read the CPU counters. These steps and `HTTP_BODY`
+  have `connection: NONE`. No script, request content or response data goes
+  into the report.
+
 - `WORKER_STARTED`, `MODULES_READY` and `TRUST_READY` separate queueing,
   warmup/cache work and certificate preparation. `PROCESS_DISPATCHED` means
   arguments went to an existing process, not that imports had completed.
   `PROCESS_STARTED` means an on-demand launch.
-- `EXTRACTOR_READY` is the first YouTube extraction message. `METADATA_READY`
-  and `FORMAT_SELECTED` bracket selection and any format checks. `FIRST_BYTES`
-  is positive reported progress, not packet arrival. CLI output is sampled
-  about every 100 ms, so nearby steps may have the same timestamp.
+- `EXTRACTOR_READY` is the first YouTube extraction message. `WATCH_PAGE_REQUEST`,
+  `PLAYER_API_REQUEST`, `PLAYER_SCRIPT_REQUEST`, `JAVASCRIPT_STARTED` and
+  `MANIFEST_REQUEST` mark the first matching progress message when present.
+  They identify work starting, not individual response times. Gaps can include
+  other requests, retries, scheduling or local processing.
+- `METADATA_READY` and `FORMAT_SELECTED` bracket selection and any format checks.
+  `FIRST_BYTES` is positive reported progress, not packet arrival. CLI output
+  is sampled about every 25 ms until the first progress report, then every
+  100 ms. Nearby steps may have the same timestamp.
 - `STREAM_READY` means a local file is readable. `PLAYING` is Media3's
   playing state, not a measurement of sound at the speaker. `TRANSFER_FINISHED`
   marks entry into post-processing. `PREPARED` includes any artwork work;
@@ -245,7 +287,14 @@ progress for two independent on-demand transfers. Compare with
 single-use processes prepared by Discover. Match the cache state on both runs:
 `discoverIsReadyWithoutApiKeySetup` opens Discover without searching, recreates
 the activity and checks for compiled extractor code. These local replays
-measure startup, not live service latency.
+measure startup, not live service latency. For tap-to-play measurements, run
+`previewFromResultReachesPlaybackWithOfflineExtractor` in a fresh app process.
+It logs three independent transfers, including the first player initialization.
+Compare `PREVIEW_TAP` to `PLAYING`, not to `FIRST_BYTES`. The opt-in live
+preview test logs its own stage timings; a verification skip is not a playback.
+`previewAndDownloadReuseConnectionsWithinButNotAcrossTransfers` runs the
+packaged client against a loopback HTTP/1.1 server. It checks client ports
+against the reported socket reuse and times a local JavaScript expression.
 
 The tests also exercise the embedded downloader on a real HTTPS download of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),
 MP3 fallback and playback. The separate live preview and download tests use

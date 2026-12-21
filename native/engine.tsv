@@ -2,3 +2,7 @@
 1db83772a8de7855a2dab551a94d7f617c88629dfdf506531c06b369b47f88a4	yt_dlp-2026.11.23.tar.gz	https://files.pythonhosted.org/packages/c4/5a/1b6b13c8bf553841e7deaf204105dc63d4765aca9143def73a130da228c1/yt_dlp-2026.11.23.tar.gz
 510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584	yt-dlp-third-party-licenses.txt	https://raw.githubusercontent.com/yt-dlp/yt-dlp/6f73a8d1664a58cdef8c25f01ffb5ab9cf730408/THIRD_PARTY_LICENSES.txt
 770831df5c46474fbff06732315b28f4fb090e427ca669a51da61e2457d41c82	yt.solver.lib.js	https://github.com/yt-dlp/ejs/releases/download/0.8.0/yt.solver.lib.js
+f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed	requests-2.34.2.tar.gz	https://files.pythonhosted.org/packages/ac/c3/e2a2b89f2d3e2179abd6d00ebd70bff6273f37fb3e0cc209f48b39d00cbf/requests-2.34.2.tar.gz
+e7d3300530d62cdca7358781619e2d9ec169098e948ec0a2c5bef45b652f6b95	urllib3-2.8.1.tar.gz	https://files.pythonhosted.org/packages/d4/a4/bbf89623456fed491a6620fb1983795ae40d3bdd29baa3816895f4047240/urllib3-2.8.1.tar.gz
+a250888753faa289e2997962fbb17c4960cbdb58575533ca6fceee68c224bdff	charset_normalizer-3.5.3.tar.gz	https://files.pythonhosted.org/packages/c2/c3/cae6d3bdefd96a941ffc247c714ac4babc488a69012e11c058f6c17c6c47/charset_normalizer-3.5.3.tar.gz
+136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed	idna-3.22.tar.gz	https://files.pythonhosted.org/packages/f4/93/83426e4c44739bb1a111a50d9bbb4a6153da9626b0a662a5abf646d95a02/idna-3.22.tar.gz

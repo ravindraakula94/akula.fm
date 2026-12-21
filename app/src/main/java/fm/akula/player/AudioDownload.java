@@ -74,8 +74,9 @@ final class AudioDownload {
         boolean ready = false;
         try {
             List<String> request = new ArrayList<>(audioOptions());
-            // For previews, let yt-dlp probe only formats it marks as needing a test request.
-            if (!preview) request.add("--check-formats");
+            // Previews need player data, not a separate request for missing watch-page details.
+            if (preview) request.addAll(List.of("--extractor-args", "youtube:player_skip=initial_data"));
+            else request.add("--check-formats");
             request.addAll(Arrays.asList("--no-playlist", "--use-extractors", "youtube,generic",
                     "--socket-timeout", "20", "--retries", "3", "--fragment-retries", "3",
                     "--extract-audio", "--audio-format", "best", "-o",

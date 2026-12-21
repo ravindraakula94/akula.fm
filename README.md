@@ -209,8 +209,10 @@ Good to know:
 If a preview or download starts slowly, let it play, finish or fail. Before
 closing the app, open **Discover → Recent downloads → Export diagnostics**
 and choose where to save the JSON file. This also works for previews that
-don't appear in the download history. Share the file yourself if you want
-help. Nothing is uploaded automatically.
+don't appear in the download history. The report includes request timings,
+connection reuse and JavaScript elapsed and CPU times, not searches, song names or
+links. Share the file yourself if you want help. Nothing is uploaded
+automatically.
 
 ### Fix a song's details, lyrics or cover
 

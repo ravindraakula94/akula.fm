@@ -1,8 +1,12 @@
-"""Offline stock provider probe. No URL, player fixture, cache, or external module."""
+"""Offline stock transport and JS provider probe. No network, player fixture or cache."""
+import io
 import json
+import os
+import ssl
 import sys
 import zipimport
 from pathlib import Path
+from unittest.mock import patch
 
 
 def offline(event, _args):
@@ -10,9 +14,48 @@ def offline(event, _args):
         raise RuntimeError(f"Unexpected network operation: {event}")
 
 
+def check_transport(ydl, archive):
+    import charset_normalizer
+    import idna
+    import requests
+    import urllib3
+    from yt_dlp.dependencies import certifi
+    from yt_dlp.networking._requests import RequestsResponseAdapter
+
+    packages = (requests, urllib3, charset_normalizer, idna)
+    for module in packages:
+        if (not isinstance(module.__loader__, zipimport.zipimporter)
+                or module.__loader__.archive != str(archive)):
+            raise ValueError(f"{module.__name__} did not load from the engine ZIP")
+    if certifi is not None or requests.utils.DEFAULT_CA_BUNDLE_PATH != os.environ["SSL_CERT_FILE"]:
+        raise ValueError("Expected the app-supplied CA bundle only")
+
+    # Leave yt-dlp's preference, session and adapter code intact; stop just before I/O.
+    pools = []
+
+    def respond(pool, *args, **kwargs):
+        pools.append(pool)
+        return urllib3.HTTPResponse(body=io.BytesIO(b"ok"), status=200, preload_content=False)
+
+    with patch.object(urllib3.HTTPSConnectionPool, "urlopen", respond):
+        for path in ("first", "second"):
+            with ydl.urlopen("https://example.invalid/" + path) as response:
+                if not isinstance(response, RequestsResponseAdapter) or response.read() != b"ok":
+                    raise ValueError("Stock yt-dlp did not select RequestsRH")
+    if len(pools) != 2 or pools[0] is not pools[1]:
+        raise ValueError("Same-origin requests did not reuse a connection pool")
+    context = pools[0].conn_kw["ssl_context"]
+    if not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED:
+        raise ValueError("RequestsRH did not enable TLS verification")
+    print("Stock RequestsRH reused an HTTPS pool with verification enabled: "
+          + ", ".join(f"{m.__name__} {m.__version__}" for m in packages))
+
+
 def main(archive, executable):
     sys.addaudithook(offline)
-    sys.path.insert(0, str(archive.resolve()))
+    archive = archive.resolve(strict=True)
+    sys.path.insert(0, str(archive))
+    os.environ.setdefault("SSL_CERT_FILE", str(archive.with_name("android-test-roots.pem")))
     import yt_dlp
     from yt_dlp.extractor.youtube import YoutubeIE
     from yt_dlp.extractor.youtube.jsc._builtin.ejs import ScriptSource, ScriptVariant
@@ -23,10 +66,11 @@ def main(archive, executable):
         raise ValueError("Did not import the pinned engine from the runtime ZIP")
     path = str(executable.resolve(strict=True))
     opts = yt_dlp.parse_options([
-        "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-remote-components",
+        "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-remote-components", "--proxy", "",
         "--no-js-runtimes", "--js-runtimes", "quickjs:" + path, "--use-extractors", "youtube,generic",
     ])
     with yt_dlp.YoutubeDL(opts.ydl_opts, auto_init=False) as ydl:
+        check_transport(ydl, archive)
         if ydl.params["remote_components"] or set(ydl.params["js_runtimes"]) != {"quickjs"}:
             raise ValueError("Expected only local QuickJS")
         provider = initialize_jsc_director(YoutubeIE(ydl)).providers["QuickJS"]

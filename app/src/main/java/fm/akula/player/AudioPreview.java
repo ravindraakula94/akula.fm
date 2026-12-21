@@ -3,6 +3,7 @@ package fm.akula.player;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.MessageQueue;
 import android.os.SystemClock;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
@@ -39,7 +40,11 @@ final class AudioPreview implements Player.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::update;
     private Tile selected;
-    private ExoPlayer player;
+    private ExoPlayer player, idlePlayer;
+    private final MessageQueue.IdleHandler warmPlayer = () -> {
+        if (selected != null && selected.audio == null && idlePlayer == null) idlePlayer = createPlayer();
+        return false;
+    };
 
     AudioPreview(MainActivity ctx, DownloadQueue downloads, Runnable layout, Runnable refresh) {
         this.ctx = ctx;
@@ -73,6 +78,8 @@ final class AudioPreview implements Player.Listener {
                 if (selected == opened) play(opened);
                 else refresh.run();
             });
+            // Let the loading tile draw first, then overlap construction with the wait for audio.
+            if (selected == opened && opened.audio == null) Looper.myQueue().addIdleHandler(warmPlayer);
         } else if (tile.audio != null) {
             if (tile != selected) {
                 release();
@@ -86,10 +93,7 @@ final class AudioPreview implements Player.Listener {
     }
 
     @OptIn(markerClass = UnstableApi.class)
-    private void play(Tile tile) {
-        selected = tile;
-        downloads.playback(tile.id, Event.PLAYER_PREPARING);
-        ctx.player.pauseForPreview();
+    private ExoPlayer createPlayer() {
         // Start with the first playable samples, but keep Media3's recovery buffer after a stall.
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMsForLocalPlayback(
@@ -97,12 +101,21 @@ final class AudioPreview implements Player.Listener {
                         DefaultLoadControl.DEFAULT_MAX_BUFFER_FOR_LOCAL_PLAYBACK_MS, 0,
                         DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_FOR_LOCAL_PLAYBACK_MS)
                 .build();
-        player = new ExoPlayer.Builder(ctx)
+        return new ExoPlayer.Builder(ctx)
                 .setMediaSourceFactory(PlaybackFiles.LIVE.sources(ctx))
                 .setLoadControl(loadControl)
-                .setAudioAttributes(AudioAttributes.DEFAULT, true)
-                .setHandleAudioBecomingNoisy(true)
                 .build();
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void play(Tile tile) {
+        selected = tile;
+        downloads.playback(tile.id, Event.PLAYER_PREPARING);
+        ctx.player.pauseForPreview();
+        player = idlePlayer != null ? idlePlayer : createPlayer();
+        idlePlayer = null;
+        player.setAudioAttributes(AudioAttributes.DEFAULT, true);
+        player.setHandleAudioBecomingNoisy(true);
         player.addListener(this);
         PlaybackFiles.LIVE.preview(tile.audio);
         downloads.setPreviewSource(player, tile.audio, tile.position);
@@ -151,6 +164,11 @@ final class AudioPreview implements Player.Listener {
 
     private void release() {
         main.removeCallbacks(tick);
+        Looper.myQueue().removeIdleHandler(warmPlayer);
+        if (idlePlayer != null) {
+            idlePlayer.release();
+            idlePlayer = null;
+        }
         if (player != null) {
             selected.position = player.getCurrentPosition();
             player.removeListener(this);

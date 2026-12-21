@@ -39,6 +39,27 @@ all architectures; the executable carries its own frozen target configuration.
 open an Android shared library. Both the compiled SQLite amalgamation and
 its preferred sources/generator are included and matched by source ID.
 
+### Pooled HTTP for stock yt-dlp
+
+`engine.py` packages the Python sources of Requests 2.34.2, urllib3 2.8.1,
+charset-normalizer 3.5.3 and idna 3.22 alongside yt-dlp in `yt-dlp.zip`.
+The original pinned sdists, including idna's Python tables and generator,
+are in the source distribution. No wheel, Cython extension, pip install or
+extractor change is needed. Stock yt-dlp prefers its built-in `RequestsRH`
+for HTTP(S); the pool is local to that downloader process.
+
+Keep `SSL_CERT_FILE` set to the app's Android CA bundle. We use the
+managed-distribution adjustment documented in `requests/certs.py` to
+return that path from `where()` instead of importing certifi. No other
+package source changes or embedded roots are needed. Without certifi,
+yt-dlp loads system roots through Python's default SSL paths, respecting
+`SSL_CERT_FILE` and keeping certificate and hostname verification enabled.
+
+`check-engine.py` sends two same-origin requests through stock yt-dlp,
+substituting in-memory responses at the urllib3 pool boundary. It checks
+ZIP imports, the selected handler, shared HTTPS pool and TLS settings
+offline, not live connection or handshake performance.
+
 ### JavaScript for stock yt-dlp
 
 `build-engine.sh` builds the stock Bellard `qjs` CLI (2026-06-04) for API 29,
