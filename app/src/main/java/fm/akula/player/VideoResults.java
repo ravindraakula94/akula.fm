@@ -1,7 +1,9 @@
 package fm.akula.player;
 
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,10 +12,15 @@ import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ProgressBar;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -32,6 +39,8 @@ import javax.net.ssl.HttpsURLConnection;
 final class VideoResults extends BaseAdapter {
     private static final int MAX_IMAGE = 4 * 1024 * 1024;
     private final Ui ui;
+    private final AudioPreview preview;
+    private final DownloadQueue downloads;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService images = Executors.newFixedThreadPool(2);
     private final List<Future<?>> requests = new ArrayList<>();
@@ -41,7 +50,16 @@ final class VideoResults extends BaseAdapter {
     private List<YouTube.Video> rows = Collections.emptyList();
     private int generation;
 
-    VideoResults(Ui ui) { this.ui = ui; }
+    VideoResults(Ui ui, AudioPreview preview, DownloadQueue downloads) {
+        this.ui = ui;
+        this.preview = preview;
+        this.downloads = downloads;
+    }
+    void refresh(ListView list) {
+        for (int i = 0; i < list.getChildCount(); i++) {
+            if (list.getChildAt(i) instanceof Row row) row.refresh();
+        }
+    }
     void replace(List<YouTube.Video> next) {
         int ticket = ++generation;
         for (Future<?> request : requests) request.cancel(true);
@@ -98,9 +116,9 @@ final class VideoResults extends BaseAdapter {
     @Override public YouTube.Video getItem(int index) { return rows.get(index); }
     @Override public long getItemId(int index) { return index; }
     @Override public View getView(int index, View recycled, ViewGroup parent) {
-        Row row = recycled == null ? new Row(ui) : (Row) recycled;
+        Row row = recycled == null ? new Row() : (Row) recycled;
         YouTube.Video video = getItem(index);
-        row.bind(video.title(), video.channel(), video.length(), video.views(), cached(video));
+        row.bind(video, cached(video));
         return row;
     }
     void close() {
@@ -108,21 +126,44 @@ final class VideoResults extends BaseAdapter {
         images.shutdownNow();
         cache.evictAll();
     }
-    static final class Row extends LinearLayout {
-        final ImageView image;
+    private ProgressBar spinner(int inset) {
+        ProgressBar spinner = new ProgressBar(ui.ctx, null, android.R.attr.progressBarStyleSmall);
+        spinner.setIndeterminateTintList(ColorStateList.valueOf(Ui.BG));
+        spinner.setBackground(ui.shape(Ui.MINT, 28));
+        ui.pad(spinner, inset, inset);
+        return spinner;
+    }
+    final class Row extends LinearLayout {
+        final ImageView image, badge;
+        final ProgressBar badgeSpinner;
         final TextView title, channel, views, length;
-        private final Glyph placeholder;
-        Row(Ui ui) {
+        final DownloadButton download;
+        private Transport transport;
+        private YouTube.Video video;
+        private String previewAction;
+        Row() {
             super(ui.ctx);
-            setGravity(android.view.Gravity.CENTER_VERTICAL);
+            setOrientation(VERTICAL);
+            setFocusable(true);
+            setBackground(ui.press(Color.TRANSPARENT, 12));
+            setOnClickListener(v -> preview.toggle(video));
             ui.pad(this, 1, 8);
+            LinearLayout summary = ui.row();
+            addView(summary, Ui.MATCH, Ui.WRAP);
             image = new ImageView(ui.ctx);
             image.setBackground(ui.shape(Ui.PANEL, 12)); image.setClipToOutline(true);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            placeholder = new Glyph(ui.dp(23), Glyph.Mark.PLAY, Ui.SOFT);
             int width = Math.min(140, Math.max(88, ui.ctx.getResources().getConfiguration().screenWidthDp / 3));
             FrameLayout frame = new FrameLayout(ui.ctx);
             frame.addView(image, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+            badge = ui.marker(Glyph.Mark.PLAY, 17, Ui.INK);
+            badge.setBackground(ui.shape(0xd9101718, 13));
+            FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.TOP | Gravity.START);
+            top.setMarginStart(ui.dp(5)); top.topMargin = ui.dp(5);
+            frame.addView(badge, top);
+            badgeSpinner = spinner(4);
+            badgeSpinner.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            frame.addView(badgeSpinner, new FrameLayout.LayoutParams(top));
             length = ui.text("", 11, Ui.INK);
             length.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             length.setBackground(ui.shape(0xd9101718, 6));
@@ -130,7 +171,7 @@ final class VideoResults extends BaseAdapter {
             FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM | Gravity.END);
             corner.setMargins(0, 0, ui.dp(5), ui.dp(5));
             frame.addView(length, corner);
-            addView(frame, ui.dp(width), ui.dp(width * 9 / 16));
+            summary.addView(frame, ui.dp(width), ui.dp(width * 9 / 16));
             LinearLayout text = ui.col();
             ui.pad(text, 12, 0);
             title = ui.text("", 17, Ui.INK);
@@ -145,15 +186,117 @@ final class VideoResults extends BaseAdapter {
             ui.gap(text, 3);
             text.addView(channel);
             text.addView(views);
-            ui.grow(this, text);
-            addView(ui.marker(Glyph.Mark.FORWARD, 15, Ui.SOFT), ui.dp(20), ui.dp(32));
+            ui.grow(summary, text);
+            download = new DownloadButton(ui, downloads::save);
+            summary.addView(download, ui.dp(48), ui.dp(48));
         }
-        void bind(String name, String by, String time, String seen, Bitmap bitmap) {
-            title.setText(name); channel.setText(by);
-            length.setText(time); length.setVisibility(time.isEmpty() ? GONE : VISIBLE);
-            views.setText(seen); views.setVisibility(seen.isEmpty() ? GONE : VISIBLE);
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, previewAction));
+        }
+        void bind(YouTube.Video video, Bitmap bitmap) {
+            this.video = video;
+            title.setText(video.title()); channel.setText(video.channel());
+            length.setText(video.length()); length.setVisibility(video.length().isEmpty() ? GONE : VISIBLE);
+            views.setText(video.views()); views.setVisibility(video.views().isEmpty() ? GONE : VISIBLE);
             image.setScaleType(bitmap == null ? ImageView.ScaleType.CENTER : ImageView.ScaleType.CENTER_CROP);
-            if (bitmap == null) image.setImageDrawable(placeholder); else image.setImageBitmap(bitmap);
+            image.setImageBitmap(bitmap);
+            refresh();
+        }
+        void refresh() {
+            download.bind(video, downloads.status(video.id()));
+            AudioPreview.State state = preview.state(video.id());
+            boolean open = state != null;
+            boolean loading = open && state.loading();
+            boolean pause = open && state.playing();
+            previewAction = (loading ? "Loading preview " : pause ? "Pause preview " : "Play preview ") + video.title();
+            if (open != (transport != null)) {
+                title.setTextColor(open ? Ui.MINT : Ui.INK);
+                badge.setBackground(ui.shape(open ? Ui.MINT : 0xd9101718, 13));
+            }
+            badgeSpinner.setVisibility(loading ? VISIBLE : INVISIBLE);
+            badge.setVisibility(loading ? INVISIBLE : VISIBLE);
+            ((Glyph) badge.getDrawable()).set(pause ? Glyph.Mark.PAUSE : Glyph.Mark.PLAY, open ? Ui.BG : Ui.INK);
+
+            if (transport != null && (!open || !transport.video.equals(video))) {
+                removeView(transport);
+                transport = null;
+            }
+            if (!open) return;
+            if (transport == null) {
+                transport = new Transport(video);
+                addView(transport, Ui.MATCH, Ui.WRAP);
+            }
+            transport.refresh(state, previewAction);
+        }
+    }
+
+    private final class Transport extends LinearLayout implements SeekBar.OnSeekBarChangeListener {
+        private final YouTube.Video video;
+        private final ImageButton play, back, forward;
+        private final ProgressBar loading;
+        private final SeekBar position;
+        private boolean dragging;
+
+        Transport(YouTube.Video video) {
+            super(ui.ctx);
+            this.video = video;
+            setGravity(Gravity.CENTER_VERTICAL);
+            setBaselineAligned(false);
+            // A tap on the spinner or disabled slider must not fall through to the row's toggle.
+            setClickable(true);
+            setFocusable(false);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            setPadding(0, ui.dp(8), 0, 0);
+            String title = video.title();
+            FrameLayout toggle = new FrameLayout(ui.ctx);
+            play = ui.icon(Glyph.Mark.PLAY, "Play preview " + title, 29, Ui.BG, Ui.MINT, () -> preview.toggle(video));
+            toggle.addView(play, Ui.MATCH, Ui.MATCH);
+            loading = spinner(11);
+            loading.setContentDescription("Loading preview " + title);
+            toggle.addView(loading, Ui.MATCH, Ui.MATCH);
+            addView(toggle, ui.dp(54), ui.dp(54));
+            back = ui.icon(Glyph.Mark.BACK_10, "Back 10 seconds " + title, 27, Ui.INK, Color.TRANSPARENT,
+                    () -> preview.skip(video.id(), -10_000));
+            forward = ui.icon(Glyph.Mark.FORWARD_10, "Forward 10 seconds " + title, 27, Ui.INK, Color.TRANSPARENT,
+                    () -> preview.skip(video.id(), 10_000));
+            addView(back, ui.dp(48), ui.dp(48));
+            position = new SeekBar(ui.ctx);
+            position.setContentDescription("Preview position " + title);
+            position.setMax(1000);
+            position.setOnSeekBarChangeListener(this);
+            addView(position, new LayoutParams(0, ui.dp(48), 1));
+            addView(forward, ui.dp(48), ui.dp(48));
+            addView(ui.icon(Glyph.Mark.CLOSE, "Close preview " + title, 21, Ui.SOFT, Color.TRANSPARENT,
+                    () -> preview.dismiss(video.id())), ui.dp(48), ui.dp(48));
+        }
+        void refresh(AudioPreview.State state, String action) {
+            boolean ready = !state.loading();
+            play.setVisibility(ready ? VISIBLE : INVISIBLE);
+            loading.setVisibility(ready ? INVISIBLE : VISIBLE);
+            if (ready) ui.iconState(play, state.playing() ? Glyph.Mark.PAUSE : Glyph.Mark.PLAY, action, Ui.BG, true);
+            back.setEnabled(ready);
+            forward.setEnabled(ready);
+            back.setAlpha(ready ? 1f : .38f);
+            forward.setAlpha(ready ? 1f : .38f);
+            if (!dragging) {
+                long duration = state.duration();
+                position.setEnabled(ready && duration > 0);
+                position.setProgress(duration > 0 ? (int) (state.position() * position.getMax() / duration) : 0);
+            }
+        }
+        private void seek(int progress) {
+            AudioPreview.State state = preview.state(video.id());
+            if (state != null && !state.loading() && state.duration() > 0)
+                preview.seek(video.id(), state.duration() * progress / position.getMax());
+        }
+        @Override public void onStartTrackingTouch(SeekBar bar) { dragging = true; }
+        @Override public void onStopTrackingTouch(SeekBar bar) {
+            dragging = false;
+            seek(bar.getProgress());
+        }
+        @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+            if (user && !dragging) seek(progress); // Keyboard and accessibility actions have no touch-up.
         }
     }
 }

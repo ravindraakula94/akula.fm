@@ -116,13 +116,25 @@ as album titles just because a file was stored there.
 ### Discover
 
 Search YouTube directly without an API key. Each result shows its thumbnail
-with the video's length, then its title, channel and view count. Tap a result,
-then **Download**. The app sends that video's
+with the video's length, then its title, channel and view count. Tap a result
+to prepare the full audio file and cover in private cache. The tile expands
+with a loading spinner, play/pause, ten-second skips, a slider and close.
+Open tiles retain separate positions and share one foreground player, separate
+from the library queue. Closing a tile releases its temporary file unless a
+save needs it. Leaving Discover, starting a new search, backgrounding the app
+or resuming local playback closes all tiles.
+
+Tap an arrow to queue a save. A pending or ready preview is reused, so saving
+a ready song requires only local publication to MediaStore. Other transfers
+run in queue order. The ring uses reported bytes and the total or estimated
+total, remaining indeterminate when neither is known. Only a successful
+publication changes it to a checkmark. **Recent downloads** shows unfinished
+requests and the last 20 outcomes, including errors and retry actions.
+The app sends that video's
 watch URL directly to the embedded downloader and saves its best accessible
 audio in `Music/akula.fm`, with the video's sharpest thumbnail inside the file
 as its cover. It does not inspect the description for a file link.
-**Open YouTube** is the other result action. Discover only searches: it
-doesn't accept pasted links.
+Discover's search field doesn't accept pasted links.
 
 Download prefers the highest-ranked available audio-only stream (bitrate,
 then sample rate); if none is available it extracts the audio from a combined
@@ -135,7 +147,8 @@ it does not use account cookies or unlock restricted content.
 
 Tracks appear in `Music/akula.fm` and in Library. Keep the activity open
 until saving finishes. Destroying the activity, for example when the screen
-rotates, cancels the download.
+rotates, interrupts unfinished transfers. Recent downloads offers retry
+instead of restarting transfers automatically.
 
 ## Tests
 
@@ -146,13 +159,15 @@ The instrumented tests are in
 on a connected emulator or device with
 `.\gradlew.bat :app:connectedDebugAndroidTest`.
 
-The Android device tests exercise a result tap through the real YouTube
-extractor, best-audio selection and MediaStore using replayed network responses.
+The Android device tests exercise inline playback and seeking with a local
+fixture. Replayed network responses test preview stream selection and the
+download button through the real YouTube extractor, best-audio selection and
+MediaStore.
 They also test the embedded downloader on a real HTTPS download of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),
-MP3 fallback and playback. The separate live watch-link test uses the Blender
-Foundation's [Big Buck Bunny](https://peach.blender.org/about/) and reports a
-skip rather than a successful download if YouTube requires sign-in on the
-test network. To opt in to both live checks on a test emulator:
+MP3 fallback and playback. The separate live preview and download tests use
+the Blender Foundation's [Big Buck Bunny](https://peach.blender.org/about/)
+and report a skip if YouTube requires sign-in on the test network. To opt in
+to the live checks on a test emulator:
 
 ```powershell
 .\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.authorizedMediaSmoke=true" "-Pandroid.testInstrumentationRunnerArguments.liveYoutubeSmoke=true"

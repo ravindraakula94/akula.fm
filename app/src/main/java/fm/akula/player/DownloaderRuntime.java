@@ -2,8 +2,10 @@ package fm.akula.player;
 
 import android.content.Context;
 import android.util.Base64;
+import java.io.BufferedInputStream;
 import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
@@ -16,12 +18,22 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
 final class DownloaderRuntime {
+    private static final String PROGRESS = "AKULA_BYTES:";
+
     static String run(Context app, File workspace, List<String> options) throws IOException, InterruptedException {
+        return run(app, workspace, options, null);
+    }
+
+    /** Reports downloaded bytes in thousandths of the known or estimated total, or -1 if unknown. */
+    static String run(Context app, File workspace, List<String> options, IntConsumer progress)
+            throws IOException, InterruptedException {
         File data = Files.createDirectory(new File(workspace, "runtime").toPath()).toFile();
         for (String name : new String[]{"python.zip", "yt-dlp.zip"}) {
             try (InputStream src = app.getAssets().open("runtime/" + name)) {
@@ -37,20 +49,28 @@ final class DownloaderRuntime {
                 "quickjs:" + new File(bin, "libquickjs.so").getAbsolutePath(),
                 "--ffmpeg-location", new File(bin, "libffmpeg.so").getAbsolutePath()));
         command.addAll(options);
+        if (progress != null) {
+            int end = command.indexOf("--");
+            command.addAll(end < 0 ? command.size() : end, Arrays.asList("--progress", "--newline",
+                    "--progress-template", "download:" + PROGRESS
+                            + "%(progress.downloaded_bytes|-1)d:%(progress.total_bytes,progress.total_bytes_estimate|-1)d"));
+        }
         File stdout = new File(data, "stdout"), stderr = new File(data, "stderr");
         ProcessBuilder builder = new ProcessBuilder(command).directory(data).redirectOutput(stdout).redirectError(stderr);
         Map<String,String> env = builder.environment();
+        if (progress != null) env.put("PYTHONUNBUFFERED", "1");
         env.put("PYTHONHOME", data.getAbsolutePath());
         env.put("PYTHONPATH", new File(data, "python.zip") + File.pathSeparator + new File(data, "yt-dlp.zip"));
         env.put("SSL_CERT_FILE", certs.getAbsolutePath());
         env.put("HOME", data.getAbsolutePath());
         env.put("TMPDIR", data.getAbsolutePath());
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
         Process child = builder.start();
         int exit;
-        try { exit = child.waitFor(); }
-        catch (InterruptedException e) {
-            child.destroyForcibly();
-            throw e;
+        try {
+            exit = progress == null ? child.waitFor() : waitForDownload(child, stdout, progress);
+        } finally {
+            if (child.isAlive()) child.destroyForcibly();
         }
         if (exit != 0) {
             String detail = tail(stderr).trim().replaceAll("https?://\\S+", "[media URL]");
@@ -63,6 +83,37 @@ final class DownloaderRuntime {
                     + detail.substring(detail.lastIndexOf('\n') + 1)));
         }
         return tail(stdout).trim();
+    }
+
+    private static int waitForDownload(Process child, File stdout, IntConsumer progress)
+            throws IOException, InterruptedException {
+        // Poll a regular file so a silent downloader never blocks cancellation on a pipe read.
+        try (InputStream in = new BufferedInputStream(new FileInputStream(stdout))) {
+            StringBuilder line = new StringBuilder();
+            boolean done;
+            do {
+                done = child.waitFor(100, TimeUnit.MILLISECONDS);
+                for (int b; (b = in.read()) != -1; ) {
+                    if (b == '\n') {
+                        if (line.indexOf(PROGRESS) == 0) progress.accept(parseProgress(line.substring(PROGRESS.length())));
+                        line.setLength(0);
+                    } else if (b != '\r' && line.length() < 128) {
+                        line.append((char) b);
+                    }
+                }
+            } while (!done);
+            return child.exitValue();
+        }
+    }
+
+    private static int parseProgress(String bytes) {
+        int separator = bytes.indexOf(':');
+        if (separator < 0) return -1;
+        try {
+            long downloaded = Long.parseLong(bytes.substring(0, separator));
+            long total = Long.parseLong(bytes.substring(separator + 1));
+            return downloaded < 0 || total <= 0 ? -1 : (int) Math.min(1000, downloaded * 1000.0 / total);
+        } catch (NumberFormatException ignored) { return -1; }
     }
 
     private static String tail(File file) throws IOException {

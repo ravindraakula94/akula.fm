@@ -188,6 +188,7 @@ public final class MainActivity extends ComponentActivity {
         root.requestFocus();
     }
     private void show(int n) {
+        if (tab == 2 && n != 2) stopPreview();
         View focus = getCurrentFocus();
         if (focus != null) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(), 0);
         tab = n;
@@ -204,6 +205,7 @@ public final class MainActivity extends ComponentActivity {
         discover.search(q);
         show(2);
     }
+    void stopPreview() { discover.stopPreview(); }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("tab", tab);
@@ -227,6 +229,7 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onResume() { super.onResume(); observe(); refresh(); }
     @Override protected void onStop() {
         started = false;
+        stopPreview();
         unobserve();
         main.removeCallbacks(debouncedScan);
         main.removeCallbacks(folderPoll);

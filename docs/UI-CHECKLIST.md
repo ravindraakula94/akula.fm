@@ -94,17 +94,17 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `CARD-07` Open the sheet on artwork and reset to artwork on a track change. Refreshing an unchanged lyric does not reset its reading position.
 - [ ] `CARD-08` After an update, move covers that earlier versions kept only in private storage into their downloaded songs, keeping each song's details and saved lyrics without another lookup. A song in the play queue moves on a later launch; a file the app can't change keeps its private copy.
 
-## Discover: search and downloads
+## Discover: search, audio previews and downloads
 
 - [ ] `DISC-01` Type a YouTube search and submit it with **Search** or the keyboard search action, with no API key setup.
 - [ ] `DISC-02` Show searching status, result counts, no-result messages and search errors; flag empty input or a pasted link in the field.
 - [ ] `DISC-03` Show each result's wide thumbnail with the video's length, then its title, channel and view count; use a placeholder when the image is unavailable.
-- [ ] `DISC-04` Tap anywhere on a result to see two actions: **Open YouTube** and **Download**. Neither is a standalone button on the result row.
-- [ ] `DISC-05` **Open YouTube** hands the selected video to a compatible app or browser.
-- [ ] `DISC-06` **Download** saves the best available audio inside the app, extracting it from video when needed. No format picker, second confirmation or separate downloader app is required.
+- [ ] `DISC-04` Open multiple previews below their own results. Show a spinner until ready; play/pause, seek, skip ten seconds either way or close without text labels. Switching pauses the first and preserves each position.
+- [ ] `DISC-05` Preview pauses local playback without replacing the queue. Close, leave Discover, background the app, search again or resume local music to stop the preview.
+- [ ] `DISC-06` Queue saves with the independent arrow. A clock, proportional ring (indeterminate for unknown totals), checkmark or retry icon stays with the result through scrolling. No percentage, banner or status line. Reuse preview work without a second transfer.
 - [ ] `DISC-07` Discover only searches. A pasted YouTube or web link isn't searched, opened or downloaded; the field asks for a song, artist or album instead.
-- [ ] `DISC-08` Show download/extraction status, cancellation or failure, and a message if another download is already running.
-- [ ] `DISC-09` On success, show the saved filename and `Music/akula.fm` destination, then refresh Library so the song can be played.
+- [ ] `DISC-08` Open **Recent downloads** beside Discover to view active and queued work, saved filenames and failures after another search. Retry failed or interrupted saves. Clear finished entries without deleting tracks or cancelling pending work.
+- [ ] `DISC-09` On success, refresh Library so the song saved to `Music/akula.fm` can be played.
 
 ## Android playback surfaces
 

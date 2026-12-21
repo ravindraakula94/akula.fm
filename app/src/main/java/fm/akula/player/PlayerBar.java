@@ -147,6 +147,7 @@ final class PlayerBar implements Player.Listener {
             try {
                 controller = request.get();
                 controller.addListener(this);
+                if (controller.getPlayWhenReady()) ctx.stopPreview();
                 connectionStatus = "Select a track from your library";
             } catch (ExecutionException e) {
                 connectionStatus = "Player unavailable: " + e.getCause().getMessage();
@@ -200,6 +201,12 @@ final class PlayerBar implements Player.Listener {
             if (controller.getPlaybackState() == Player.STATE_IDLE) controller.prepare();
             controller.play();
         }
+    }
+    void pauseForPreview() {
+        if (controller != null && controller.getPlayWhenReady()) controller.pause();
+    }
+    @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        if (playWhenReady) ctx.stopPreview();
     }
     @Override public void onEvents(Player player, Player.Events events) { update(); }
     @Override public void onPlayerError(PlaybackException e) {
