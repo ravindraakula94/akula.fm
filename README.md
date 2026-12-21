@@ -193,7 +193,8 @@ Good to know:
 
 - You don't need a YouTube account or any setup.
 - Opening Discover prepares the built-in downloader in the background.
-  This step stays on your phone and doesn't fetch any songs.
+  It gets the next preview or download ready without fetching any songs.
+  Leaving Discover or a minute of inactivity frees the waiting process.
 - Discover doesn't accept links. Search by song, artist or album instead.
 - Playback starts as soon as there's enough playable audio. Some formats
   need the complete file first. Seeking ahead of the download can pause
@@ -204,6 +205,12 @@ Good to know:
   the app or resuming library playback closes all previews.
 - Keep akula.fm open until the download finishes. Rotating your phone or
   closing the app stops the download.
+
+If a preview or download starts slowly, let it play, finish or fail. Before
+closing the app, open **Discover → Recent downloads → Export diagnostics**
+and choose where to save the JSON file. This also works for previews that
+don't appear in the download history. Share the file yourself if you want
+help. Nothing is uploaded automatically.
 
 ### Fix a song's details, lyrics or cover
 
@@ -392,6 +399,10 @@ so showing them never goes online. akula.fm contacts these services:
 - Downloads don't sign in to YouTube or use cookies.
 - The queue and up to 20 recent outcomes are kept on the phone. Preview-only
   plays do not appear in that history.
+- Discover keeps timings for up to 20 recent attempts in memory until
+  Android ends the app process. Exports contain the app version, Android API
+  level, numbered attempts, named steps and elapsed times, not searches,
+  titles, links, filenames or device identifiers.
 - Like any website, these services can see your IP address.
 - akula.fm's data stays on your phone. It isn't included in Android backups or
   copied to a new phone.

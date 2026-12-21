@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore.Audio.Media;
 import android.util.Log;
+import fm.akula.player.DiscoverDiagnostics.Event;
+import fm.akula.player.DiscoverDiagnostics.Trace;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -27,7 +29,8 @@ final class AudioDownload {
     static final String DIRECTORY = Environment.DIRECTORY_MUSIC + "/akula.fm/";
 
     interface Engine {
-        void run(Context app, File work, List<String> options, IntConsumer progress) throws IOException, InterruptedException;
+        void run(Context app, File work, List<String> options, IntConsumer progress, Trace trace)
+                throws IOException, InterruptedException;
     }
     interface CoverSource { Artwork.Cover fetch() throws IOException; }
     /** A published track and the cover found for it, which is inside the file when {@code embedded}. */
@@ -58,13 +61,14 @@ final class AudioDownload {
     }
 
     static Saved save(Context context, URI link, Engine engine, CoverSource source) throws IOException, InterruptedException {
-        try (Prepared prepared = prepare(context, link, engine, source, ignored -> {}, null, false)) {
+        Trace trace = DiscoverDiagnostics.start(Event.DOWNLOAD_TAP);
+        try (Prepared prepared = prepare(context, link, engine, source, ignored -> {}, null, false, trace)) {
             return publish(context, prepared);
         }
     }
 
     static Prepared prepare(Context context, URI link, Engine engine, CoverSource source, IntConsumer progress,
-                            PreviewStream stream, boolean preview) throws IOException, InterruptedException {
+                            PreviewStream stream, boolean preview, Trace trace) throws IOException, InterruptedException {
         Context app = context.getApplicationContext();
         File work = Files.createTempDirectory(app.getCacheDir().toPath(), "audio-import-").toFile();
         boolean ready = false;
@@ -79,7 +83,7 @@ final class AudioDownload {
             engine.run(app, work, request, value -> {
                 if (stream != null) stream.progress(work);
                 progress.accept(value);
-            });
+            }, trace);
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
             // Keep only the output, not the unpacked runtime, archives or logs, during playback.
             File[] directories = work.listFiles(File::isDirectory);
@@ -99,17 +103,21 @@ final class AudioDownload {
                 case "wav" -> "audio/wav";
                 default -> throw new IOException("The extractor did not return a supported audio file.");
             };
+            trace.mark(Event.FILE_READY);
             if (stream != null) stream.finish(files[0]);
             Artwork.Cover cover = null;
             boolean embedded = false;
             try { if (source != null) cover = source.fetch(); }
             catch (IOException | RuntimeException e) { Log.w("AkulaDownload", "Cover unavailable", e); }
             if (cover != null) {
+                trace.mark(Event.COVER_FETCHED);
                 try { embedded = CoverTags.embed(files[0], cover.jpeg(), cover.width(), cover.height()); }
                 catch (IOException | RuntimeException e) { Log.w("AkulaDownload", "Could not embed the cover", e); }
+                if (embedded) trace.mark(Event.COVER_EMBEDDED);
             }
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
             Prepared prepared = new Prepared(files[0], mime, cover, embedded, stream);
+            trace.mark(Event.PREPARED);
             ready = true;
             return prepared;
         } finally {
@@ -124,7 +132,7 @@ final class AudioDownload {
         return Arrays.asList("-f", "bestaudio/best", "-S", "abr,asr", "--audio-quality", "0");
     }
 
-    private static void discard(File work) {
+    static void discard(File work) {
         try { if (work.exists()) clean(work.toPath()); }
         catch (IOException | RuntimeException e) { Log.w("AkulaDownload", "Could not clean temporary download files", e); }
     }

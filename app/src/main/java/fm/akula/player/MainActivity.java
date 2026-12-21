@@ -3,6 +3,7 @@ package fm.akula.player;
 import android.Manifest;
 import android.app.RecoverableSecurityException;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
 import android.content.SharedPreferences;
@@ -38,6 +39,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.Lifecycle;
+import org.json.JSONException;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -50,6 +52,9 @@ import java.util.function.Consumer;
 
 public final class MainActivity extends ComponentActivity {
     private static final int AUDIO_REQUEST = 10, FOLDER_REQUEST = 11, DELETE_REQUEST = 12, COVER_WRITE_REQUEST = 13;
+    private static final int DIAGNOSTICS_REQUEST = 14;
+    private static final String NO_DIAGNOSTICS = "Preview or download a song first, then export diagnostics.";
+    private static final String DIAGNOSTICS_FAILED = "Couldn't save Discover diagnostics.";
     private static final String[] DESTINATIONS = {"Library", "Playlists", "Discover"};
     private static final String CREDIT_WARNING = "Couldn't read saved song details. Showing the original file details.";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -195,7 +200,10 @@ public final class MainActivity extends ComponentActivity {
         root.requestFocus();
     }
     private void show(int n) {
-        if (tab == 2 && n != 2) stopPreview();
+        if (tab == 2 && n != 2) {
+            DownloaderRuntime.leaveDiscover();
+            stopPreview();
+        }
         if (tab != n && root.isAttachedToWindow()) {
             // A touch that began on the outgoing page must not finish on its hidden editor.
             long now = SystemClock.uptimeMillis();
@@ -216,7 +224,7 @@ public final class MainActivity extends ComponentActivity {
         }
         if (n == 0) library.render();
         if (n == 1) playlists.refresh();
-        if (n == 2) DownloaderRuntime.warmUp(getApplicationContext());
+        if (n == 2 && started) DownloaderRuntime.warmUp(getApplicationContext());
         syncBack();
     }
     /** Opens Discover and searches for more songs by a library artist or from an album. */
@@ -225,6 +233,35 @@ public final class MainActivity extends ComponentActivity {
         show(2);
     }
     void stopPreview() { discover.stopPreview(); }
+    void exportDiscoverDiagnostics() {
+        if (!DiscoverDiagnostics.hasTraces()) { message(NO_DIAGNOSTICS); return; }
+        Intent pick = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                .putExtra(Intent.EXTRA_TITLE, "akula-discover-diagnostics.json");
+        try { startActivityForResult(pick, DIAGNOSTICS_REQUEST); }
+        catch (ActivityNotFoundException | SecurityException e) { message("Couldn't open the system file picker."); }
+    }
+    private void saveDiscoverDiagnostics(int result, Intent data) {
+        if (result == RESULT_CANCELED) { message("Diagnostics export cancelled."); return; }
+        Uri destination = data == null ? null : data.getData();
+        if (result != RESULT_OK || destination == null || !"content".equals(destination.getScheme())) {
+            message(DIAGNOSTICS_FAILED);
+            return;
+        }
+        if (!DiscoverDiagnostics.hasTraces()) { message(NO_DIAGNOSTICS); return; }
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            String status;
+            try {
+                DiscoverDiagnostics.write(app, destination);
+                status = "Discover diagnostics saved.";
+            } catch (IOException | JSONException | SecurityException | IllegalArgumentException e) {
+                status = DIAGNOSTICS_FAILED;
+            }
+            String notice = status;
+            app.getMainExecutor().execute(() -> Toast.makeText(app, notice, Toast.LENGTH_LONG).show());
+        }, "Discover diagnostics").start();
+    }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("tab", tab);
@@ -245,10 +282,16 @@ public final class MainActivity extends ComponentActivity {
             backCallback.setEnabled((tab == 0 && !library.group.isEmpty()) || (tab == 1 && playlists.id != -1));
     }
 
-    @Override protected void onStart() { super.onStart(); started = true; player.connect(); }
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+        if (tab == 2) DownloaderRuntime.warmUp(getApplicationContext());
+        player.connect();
+    }
     @Override protected void onResume() { super.onResume(); observe(); refresh(); }
     @Override protected void onStop() {
         started = false;
+        if (tab == 2) DownloaderRuntime.leaveDiscover();
         stopPreview();
         unobserve();
         main.removeCallbacks(debouncedScan);
@@ -554,6 +597,10 @@ public final class MainActivity extends ComponentActivity {
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == DIAGNOSTICS_REQUEST) {
+            saveDiscoverDiagnostics(result, data);
+            return;
+        }
         if (code == COVER_WRITE_REQUEST) {
             if (pendingCover != null) covers.consent(pendingCover,
                     result == RESULT_OK ? null : "Permission to update this audio file was not granted.", coverCallback);

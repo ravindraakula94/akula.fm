@@ -157,17 +157,19 @@ the transfer ends. Its open descriptor stays valid across renames and remuxes.
 Other formats and files with late indexes may need the full download; playback
 does not have to wait for cover retrieval or tagging.
 
-The first time Discover becomes visible (including **Find more** or restoring
-the tab), a background worker prepares the bundled Python and yt-dlp modules
-in Android's private code cache. Building the hidden page does nothing. On a
-cold cache, a short-lived Python process imports the extractors locally without
-a URL or network request. The worker is shared across activity recreation;
-later launches reuse compiled modules. An immediate transfer can take over
-the imports or wait off the UI thread for imports already underway. If warmup
-fails, the transfer still prepares the runtime on demand. Android clears the
-code cache on app or system upgrades. Each transfer has its own working
-directory, logs and fresh Android trust roots; the code cache contains no
-media or network responses.
+When Discover becomes visible (including **Find more** or restoring the tab),
+a background worker prepares the bundled Python and yt-dlp modules in
+Android's private code cache. Building the hidden page does nothing. Android
+can clear the cache, including on upgrades. It holds no media or responses.
+
+Discover starts one waiting Python process to import the extractors locally
+without a URL or network request. In parallel it initializes Android's trust
+store. Each actual transfer reads fresh roots and has its own working directory
+and logs. A waiting process accepts exactly one JSON argument list on stdin,
+runs the normal CLI and exits. A concurrent transfer or one without a standby
+can still launch on demand. While Discover is visible, a search or a finished
+transfer prepares the next process. Leaving Discover, backgrounding the app
+or 60 seconds idle releases the standby, not an active save.
 
 Tap an arrow to queue a save. A pending or ready preview is reused, so saving
 a ready song requires only local publication to MediaStore. Other transfers
@@ -196,6 +198,32 @@ until saving finishes. Destroying the activity, for example when the screen
 rotates, interrupts unfinished transfers. Recent downloads offers retry
 instead of restarting transfers automatically.
 
+### Discover timings
+
+Use **Recent downloads → Export diagnostics** after reproducing a delay.
+The Android local document picker saves a snapshot, not an ongoing log.
+Opening the picker can stop a preview, so wait for playback or failure first.
+No report is sent automatically. The latest 20 attempts live in memory only;
+activity recreation keeps them, process death clears them. Schema 1 contains
+`appVersion`, `sdk` and `traces`. Each trace has a process-local `id` and
+ordered `events` with an enum `event` and elapsed `ms` since the initiating
+action. Only the first occurrence of each milestone is recorded. A shared
+transfer includes both actions, so measure from the relevant tap. Never add
+user input, media identifiers, URLs, paths, raw output or exception text.
+
+- `WORKER_STARTED`, `MODULES_READY` and `TRUST_READY` separate queueing,
+  warmup/cache work and certificate preparation. `PROCESS_DISPATCHED` means
+  arguments went to an existing process, not that imports had completed.
+  `PROCESS_STARTED` means an on-demand launch.
+- `EXTRACTOR_READY` is the first YouTube extraction message. `METADATA_READY`
+  and `FORMAT_SELECTED` bracket selection and any format checks. `FIRST_BYTES`
+  is positive reported progress, not packet arrival. CLI output is sampled
+  about every 100 ms, so nearby steps may have the same timestamp.
+- `STREAM_READY` means a local file is readable. `PLAYING` is Media3's
+  playing state, not a measurement of sound at the speaker. `TRANSFER_FINISHED`
+  marks entry into post-processing. `PREPARED` includes any artwork work;
+  `SAVED` means MediaStore publication succeeded.
+
 ## Tests
 
 ### Android device tests
@@ -212,11 +240,12 @@ responses test preview stream selection and the
 download button through the real YouTube extractor, best-audio selection and
 MediaStore.
 `previewStartsTheSelectedAudioWithoutAnExtraMediaRequest` logs time to first
-progress for two independent transfers in the same process. Run it directly
-with an empty cache for a cold baseline. To measure the first preview after
-warmup, start with an empty cache and first run `discoverIsReadyWithoutApiKeySetup`.
-That test opens Discover without searching, recreates the activity and checks
-for compiled YouTube extractor code.
+progress for two independent on-demand transfers. Compare with
+`discoverReplenishesThePreloadedInterpreterForAnotherTransfer` for two
+single-use processes prepared by Discover. Match the cache state on both runs:
+`discoverIsReadyWithoutApiKeySetup` opens Discover without searching, recreates
+the activity and checks for compiled extractor code. These local replays
+measure startup, not live service latency.
 
 The tests also exercise the embedded downloader on a real HTTPS download of MDN's [CC0 video](https://github.com/mdn/interactive-examples/blob/c5005c107a373b57110db39469c1627456bc0a0e/live-examples/media/cc0-videos/friday.mp4),
 MP3 fallback and playback. The separate live preview and download tests use

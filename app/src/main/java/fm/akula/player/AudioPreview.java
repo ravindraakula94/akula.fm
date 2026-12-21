@@ -3,12 +3,14 @@ package fm.akula.player;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
+import fm.akula.player.DiscoverDiagnostics.Event;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -58,12 +60,13 @@ final class AudioPreview implements Player.Listener {
     void toggle(YouTube.Video video) {
         Tile tile = tiles.get(video.id());
         if (tile == null) {
+            long tapped = SystemClock.elapsedRealtime();
             release();
             Tile opened = new Tile(video);
             tiles.put(opened.id, opened);
             selected = opened;
             layout.run();
-            downloads.preview(video, uri -> {
+            downloads.preview(video, tapped, uri -> {
                 if (tiles.get(opened.id) != opened) return;
                 if (uri == null) { dismiss(opened.id); return; }
                 opened.audio = uri;
@@ -85,6 +88,7 @@ final class AudioPreview implements Player.Listener {
     @OptIn(markerClass = UnstableApi.class)
     private void play(Tile tile) {
         selected = tile;
+        downloads.playback(tile.id, Event.PLAYER_PREPARING);
         ctx.player.pauseForPreview();
         // Start with the first playable samples, but keep Media3's recovery buffer after a stall.
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
@@ -123,10 +127,13 @@ final class AudioPreview implements Player.Listener {
     @Override public void onEvents(Player current, Player.Events events) {
         if (current != player) return;
         if (current.getPlayerError() != null) {
+            downloads.playback(selected.id, Event.PLAYER_ERROR);
             ctx.message("Can't play this preview: " + current.getPlayerError().getErrorCodeName());
             dismiss(selected.id);
             return;
         }
+        if (current.getPlaybackState() == Player.STATE_READY) downloads.playback(selected.id, Event.PLAYER_READY);
+        if (current.isPlaying()) downloads.playback(selected.id, Event.PLAYING);
         if (current.getDuration() > 0) selected.duration = current.getDuration();
         if (current.getPlaybackState() == Player.STATE_ENDED) {
             Tile finished = selected;

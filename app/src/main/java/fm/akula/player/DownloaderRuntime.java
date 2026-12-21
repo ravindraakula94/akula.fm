@@ -5,6 +5,9 @@ import android.os.storage.StorageManager;
 import android.util.Base64;
 import android.util.Log;
 import androidx.annotation.MainThread;
+import fm.akula.player.DiscoverDiagnostics.Event;
+import fm.akula.player.DiscoverDiagnostics.Trace;
+import org.json.JSONArray;
 import java.io.BufferedInputStream;
 import java.io.BufferedWriter;
 import java.io.File;
@@ -34,53 +37,108 @@ import javax.net.ssl.X509TrustManager;
 
 final class DownloaderRuntime {
     private static final String PROGRESS = "AKULA_BYTES:";
+    // yt-dlp treats bare words in --print as metadata field names, not literal text.
+    private static final String METADATA = "[AKULA_METADATA]";
+    private static final String FORMAT = "[AKULA_FORMAT]";
+    private static final String TRANSFER = "[AKULA_TRANSFER]";
     private static final List<String> ARCHIVES = Arrays.asList("python.zip", "yt-dlp.zip");
-    private static volatile CountDownLatch warmup;
-    private static volatile boolean transferWaiting;
+    private static volatile Standby standby;
+    private static boolean visible;
 
-    // Only Discover's visibility hook schedules this. Keep it independent of the
-    // Activity and never acquire the module installation lock on the main thread.
+    // One process, one request. Only imports run before the transfer supplies its
+    // argument list through stdin. No media, network or user state is shared.
+    private static final String PRELOAD = """
+            import json, sys
+            import yt_dlp.extractor.extractors, yt_dlp.extractor.youtube, yt_dlp.extractor.generic
+            request = sys.stdin.buffer.read()
+            if request:
+                yt_dlp.main(json.loads(request))
+            """;
+
     @MainThread static void warmUp(Context app) {
-        if (warmup != null) return;
-        CountDownLatch done = new CountDownLatch(1);
-        warmup = done;
-        new Thread(() -> {
+        synchronized (Standby.class) { visible = true; }
+        replenish(app);
+    }
+
+    @MainThread static void leaveDiscover() {
+        synchronized (Standby.class) {
+            visible = false;
+            if (standby != null) standby.release.countDown();
+            standby = null;
+        }
+    }
+
+    static void replenish(Context app) {
+        // Don't take the module installation lock on the UI thread.
+        synchronized (Standby.class) {
+            if (!visible || standby != null) return;
+            Standby next = new Standby();
+            standby = next;
+            new Thread(() -> next.prepare(app), "Discover warmup").start();
+        }
+    }
+
+    private static final class Standby implements AutoCloseable {
+        final CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
+        File data;
+        Process child;
+        boolean claimed;
+
+        void prepare(Context app) {
             try {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
-                File code = new File(modules(app));
-                if (!transferWaiting && !compiled(code)) importExtractors(app, code);
+                String path = modules(app);
+                if (standby != this) return;
+                data = Files.createTempDirectory(app.getCacheDir().toPath(), "discover-runtime-").toFile();
+                child = launch(app, data, path, List.of("-c", PRELOAD), true);
+                started.countDown();
+                // Initialize Android's certificate store in parallel with Python imports.
+                // The transfer still reads fresh roots before it sends any arguments.
+                for (TrustManager manager : trustManagers())
+                    if (manager instanceof X509TrustManager trust) trust.getAcceptedIssuers();
+                release.await(60, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (IOException | RuntimeException e) {
                 Log.w("AkulaDownload", "Discover will prepare the downloader on demand", e);
             } finally {
-                done.countDown();
+                synchronized (Standby.class) {
+                    if (standby == this) standby = null;
+                }
+                started.countDown();
+                if (!claimed) close();
             }
-        }, "Discover warmup").start();
+        }
+
+        static Standby take(Trace trace) throws InterruptedException {
+            Standby next = standby;
+            if (next == null) return null;
+            if (next.started.getCount() != 0) {
+                trace.mark(Event.WARMUP_WAIT);
+                next.started.await();
+                trace.mark(Event.WARMUP_READY);
+            }
+            boolean available = next.child != null && next.child.isAlive()
+                    && new File(next.data, "stdout").isFile() && new File(next.data, "stderr").isFile();
+            synchronized (Standby.class) {
+                if (standby != next) return null;
+                standby = null;
+                next.claimed = available;
+                next.release.countDown();
+            }
+            return next.claimed ? next : null;
+        }
+
+        @Override public void close() {
+            if (child != null && child.isAlive()) child.destroyForcibly();
+            if (data != null) AudioDownload.discard(data);
+        }
     }
 
     private static boolean compiled(File code) {
         File cache = new File(code, "yt_dlp/extractor/youtube/__pycache__");
         String[] files = cache.list((dir, name) -> name.startsWith("_video.") && name.endsWith(".pyc"));
         return files != null && files.length > 0;
-    }
-
-    private static void importExtractors(Context app, File code) throws IOException, InterruptedException {
-        File python = new File(app.getApplicationInfo().nativeLibraryDir, "libpython.so");
-        // Imports only: no downloader invocation, plugin discovery, URL or user input.
-        ProcessBuilder builder = new ProcessBuilder(python.getAbsolutePath(), "-S", "-P", "-c",
-                "import yt_dlp.extractor.extractors, yt_dlp.extractor.youtube, yt_dlp.extractor.generic")
-                .directory(code);
-        Map<String, String> env = builder.environment();
-        for (String key : new String[]{"PYTHONPATH", "PYTHONHOME", "HOME", "TMPDIR"})
-            env.put(key, code.getAbsolutePath());
-        Process child = builder.start();
-        try {
-            if (!child.waitFor(20, TimeUnit.SECONDS) || child.exitValue() != 0)
-                throw new IOException("Could not warm up the packaged extractors.");
-        } finally {
-            if (child.isAlive()) child.destroyForcibly();
-        }
     }
 
     // zipimport compiles source on every launch. A normal module tree lets CPython
@@ -119,25 +177,37 @@ final class DownloaderRuntime {
     }
 
     static String run(Context app, File workspace, List<String> options) throws IOException, InterruptedException {
-        return run(app, workspace, options, null);
+        return run(app, workspace, options, null, null);
     }
 
     /** Reports downloaded bytes in thousandths of the known or estimated total, or -1 if unknown. */
-    static String run(Context app, File workspace, List<String> options, IntConsumer progress)
+    static String run(Context app, File workspace, List<String> options, IntConsumer progress, Trace trace)
             throws IOException, InterruptedException {
-        // If still unpacking, let this transfer perform the imports. If they're
-        // underway, share the work without making cancellation wait for Python.
-        CountDownLatch done = warmup;
-        if (done != null && done.getCount() != 0) {
-            transferWaiting = true;
-            done.await();
+        try (Standby ready = progress == null ? null : Standby.take(trace)) {
+            File data = ready == null ? Files.createDirectory(new File(workspace, "runtime").toPath()).toFile()
+                    : ready.data;
+            return execute(app, data, options, progress, trace, ready == null ? null : ready.child);
+        } finally {
+            if (progress != null) replenish(app);
         }
-        File data = Files.createDirectory(new File(workspace, "runtime").toPath()).toFile();
+    }
+
+    private static String execute(Context app, File data, List<String> options, IntConsumer progress,
+                                  Trace trace, Process preload) throws IOException, InterruptedException {
         String pythonPath;
         try {
             pythonPath = modules(app);
+            if (trace != null) {
+                trace.mark(compiled(new File(pythonPath)) ? Event.MODULES_CACHED : Event.MODULES_COLD);
+                trace.mark(Event.MODULES_READY);
+            }
         } catch (IOException e) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
+            if (preload != null) {
+                preload.destroyForcibly();
+                preload = null;
+            }
+            if (trace != null) trace.mark(Event.ARCHIVE_FALLBACK);
             Log.w("AkulaDownload", "Code cache unavailable; using private runtime archives", e);
             List<String> archives = new ArrayList<>();
             for (String name : ARCHIVES) {
@@ -151,50 +221,77 @@ final class DownloaderRuntime {
         }
         File certs = new File(data, "roots.pem");
         writeTrustRoots(certs);
+        if (trace != null) trace.mark(Event.TRUST_READY);
         File bin = new File(app.getApplicationInfo().nativeLibraryDir);
-        List<String> command = new ArrayList<>(Arrays.asList(new File(bin, "libpython.so").getAbsolutePath(),
-                "-S", "-P", "-m", "yt_dlp", "--ignore-config", "--no-cache-dir", "--no-plugin-dirs",
+        List<String> command = new ArrayList<>(Arrays.asList("--ignore-config", "--no-cache-dir", "--no-plugin-dirs",
                 "--no-remote-components", "--no-js-runtimes", "--js-runtimes",
                 "quickjs:" + new File(bin, "libquickjs.so").getAbsolutePath(),
                 "--ffmpeg-location", new File(bin, "libffmpeg.so").getAbsolutePath()));
         command.addAll(options);
         if (progress != null) {
             int end = command.indexOf("--");
-            command.addAll(end < 0 ? command.size() : end, Arrays.asList("--progress", "--newline",
+            // --print can imply simulation or quiet mode. Preserve the real transfer and its normal output.
+            command.addAll(end < 0 ? command.size() : end, Arrays.asList(
+                    "--print", "pre_process:" + METADATA, "--print", "before_dl:" + FORMAT,
+                    "--print", "post_process:" + TRANSFER, "--no-simulate", "--no-quiet", "--progress", "--newline",
                     "--progress-template", "download:" + PROGRESS
                             + "%(progress.downloaded_bytes|-1)d:%(progress.total_bytes,progress.total_bytes_estimate|-1)d"));
         }
         File stdout = new File(data, "stdout"), stderr = new File(data, "stderr");
-        ProcessBuilder builder = new ProcessBuilder(command).directory(data).redirectOutput(stdout).redirectError(stderr);
-        Map<String,String> env = builder.environment();
-        if (progress != null) env.put("PYTHONUNBUFFERED", "1");
-        env.put("PYTHONHOME", data.getAbsolutePath());
-        env.put("PYTHONPATH", pythonPath);
-        env.put("SSL_CERT_FILE", certs.getAbsolutePath());
-        env.put("HOME", data.getAbsolutePath());
-        env.put("TMPDIR", data.getAbsolutePath());
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Download cancelled.");
-        Process child = builder.start();
+        Process child;
+        if (preload == null || !preload.isAlive()) {
+            command.addAll(0, List.of("-m", "yt_dlp"));
+            child = launch(app, data, pythonPath, command, progress != null);
+        } else {
+            child = preload;
+            try (var request = child.getOutputStream()) {
+                request.write(new JSONArray(command).toString().getBytes(StandardCharsets.UTF_8));
+            }
+        }
         int exit;
         try {
-            exit = progress == null ? child.waitFor() : waitForDownload(child, stdout, progress);
+            if (trace != null) trace.mark(child == preload ? Event.PROCESS_DISPATCHED : Event.PROCESS_STARTED);
+            exit = progress == null ? child.waitFor() : waitForDownload(child, stdout, progress, trace);
+            if (trace != null) trace.mark(Event.PROCESS_FINISHED);
         } finally {
             if (child.isAlive()) child.destroyForcibly();
         }
         if (exit != 0) {
             String detail = tail(stderr).trim().replaceAll("https?://\\S+", "[media URL]");
             if (detail.contains("Sign in to confirm") || detail.contains("Private video")
-                    || detail.contains("only available to registered users"))
+                    || detail.contains("only available to registered users")) {
+                if (trace != null) trace.mark(Event.VERIFICATION_REQUIRED);
                 throw new IOException("YouTube requires sign-in or verification for this video. Nothing was saved.");
-            if (detail.contains("Requested format is not available"))
+            }
+            if (detail.contains("Requested format is not available")) {
+                if (trace != null) trace.mark(Event.NO_AUDIO_FORMAT);
                 throw new IOException("No accessible audio format was offered for this link.");
+            }
             throw new IOException("Downloader exited with code " + exit + (detail.isEmpty() ? "." : ": "
                     + detail.substring(detail.lastIndexOf('\n') + 1)));
         }
         return tail(stdout).trim();
     }
 
-    private static int waitForDownload(Process child, File stdout, IntConsumer progress)
+    private static Process launch(Context app, File data, String path, List<String> args, boolean unbuffered)
+            throws IOException {
+        File python = new File(app.getApplicationInfo().nativeLibraryDir, "libpython.so");
+        List<String> command = new ArrayList<>(List.of(python.getAbsolutePath(), "-S", "-P"));
+        command.addAll(args);
+        ProcessBuilder builder = new ProcessBuilder(command).directory(data)
+                .redirectOutput(new File(data, "stdout")).redirectError(new File(data, "stderr"));
+        Map<String,String> env = builder.environment();
+        if (unbuffered) env.put("PYTHONUNBUFFERED", "1");
+        env.put("PYTHONHOME", data.getAbsolutePath());
+        env.put("PYTHONPATH", path);
+        env.put("SSL_CERT_FILE", new File(data, "roots.pem").getAbsolutePath());
+        env.put("HOME", data.getAbsolutePath());
+        env.put("TMPDIR", data.getAbsolutePath());
+        return builder.start();
+    }
+
+    private static int waitForDownload(Process child, File stdout, IntConsumer progress, Trace trace)
             throws IOException, InterruptedException {
         // Poll a regular file so a silent downloader never blocks cancellation on a pipe read.
         try (InputStream in = new BufferedInputStream(new FileInputStream(stdout))) {
@@ -204,7 +301,12 @@ final class DownloaderRuntime {
                 done = child.waitFor(100, TimeUnit.MILLISECONDS);
                 for (int b; (b = in.read()) != -1; ) {
                     if (b == '\n') {
-                        if (line.indexOf(PROGRESS) == 0) progress.accept(parseProgress(line.substring(PROGRESS.length())));
+                        if (line.indexOf(PROGRESS) == 0)
+                            progress.accept(parseProgress(line.substring(PROGRESS.length()), trace));
+                        else if (line.indexOf("[youtube] Extracting URL:") == 0) trace.mark(Event.EXTRACTOR_READY);
+                        else if (METADATA.contentEquals(line)) trace.mark(Event.METADATA_READY);
+                        else if (FORMAT.contentEquals(line)) trace.mark(Event.FORMAT_SELECTED);
+                        else if (TRANSFER.contentEquals(line)) trace.mark(Event.TRANSFER_FINISHED);
                         line.setLength(0);
                     } else if (b != '\r' && line.length() < 128) {
                         line.append((char) b);
@@ -215,11 +317,12 @@ final class DownloaderRuntime {
         }
     }
 
-    private static int parseProgress(String bytes) {
+    private static int parseProgress(String bytes, Trace trace) {
         int separator = bytes.indexOf(':');
         if (separator < 0) return -1;
         try {
             long downloaded = Long.parseLong(bytes.substring(0, separator));
+            if (downloaded > 0) trace.mark(Event.FIRST_BYTES);
             long total = Long.parseLong(bytes.substring(separator + 1));
             return downloaded < 0 || total <= 0 ? -1 : (int) Math.min(1000, downloaded * 1000.0 / total);
         } catch (NumberFormatException ignored) { return -1; }
@@ -235,13 +338,19 @@ final class DownloaderRuntime {
         }
     }
 
+    private static TrustManager[] trustManagers() throws IOException {
+        try {
+            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            factory.init((KeyStore)null);
+            return factory.getTrustManagers();
+        } catch (GeneralSecurityException e) { throw new IOException("Could not initialize Android trust.", e); }
+    }
+
     private static void writeTrustRoots(File file) throws IOException {
         // Native OpenSSL cannot read Android's trust manager directly. Never disable peer verification.
         try (BufferedWriter out = Files.newBufferedWriter(file.toPath(), StandardCharsets.US_ASCII)) {
-            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-            factory.init((KeyStore)null);
             int count = 0;
-            for (TrustManager manager : factory.getTrustManagers()) {
+            for (TrustManager manager : trustManagers()) {
                 if (!(manager instanceof X509TrustManager trust)) continue;
                 for (X509Certificate root : trust.getAcceptedIssuers()) {
                     out.write("-----BEGIN CERTIFICATE-----\n");

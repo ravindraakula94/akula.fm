@@ -90,6 +90,7 @@ final class DiscoverPage {
         String q = query().trim();
         if (q.isEmpty()) { query.setError("Enter a song, artist or album."); return; }
         if (looksLikeLink(q)) { query.setError("Links aren't supported. Search by song, artist or album."); return; }
+        DownloaderRuntime.replenish(ctx.getApplicationContext());
         ctx.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(query.getWindowToken(), 0);
         stopPreview();
         cancel();

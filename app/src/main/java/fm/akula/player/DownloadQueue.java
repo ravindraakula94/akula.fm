@@ -11,6 +11,8 @@ import androidx.annotation.OptIn;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+import fm.akula.player.DiscoverDiagnostics.Event;
+import fm.akula.player.DiscoverDiagnostics.Trace;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -41,6 +43,7 @@ final class DownloadQueue {
         int progress = -1;
         int generation;
         Future<?> task;
+        Trace trace;
         Consumer<Uri> preview;
         PreviewStream stream;
         AudioDownload.Prepared audio;
@@ -79,13 +82,25 @@ final class DownloadQueue {
         return job == null || job.state == null ? null : new Status(job.state, job.progress);
     }
 
-    void preview(YouTube.Video video, Consumer<Uri> ready) {
+    void preview(YouTube.Video video, long tapped, Consumer<Uri> ready) {
         Job job = jobs.computeIfAbsent(video.id(), key -> new Job(video));
+        if (job.pending()) {
+            job.trace.mark(Event.PREVIEW_TAP);
+            job.trace.mark(Event.REUSED_DOWNLOAD);
+        } else {
+            job.trace = DiscoverDiagnostics.start(Event.PREVIEW_TAP, tapped);
+            if (job.saved != null) job.trace.mark(Event.REUSED_SAVED);
+        }
         job.preview = ready;
         if (job.saved != null) ready.accept(job.saved);
         else if (job.audio != null) ready.accept(Uri.fromFile(job.audio.file()));
         else if (job.stream != null) ready.accept(job.stream.uri());
         else if (!job.pending()) prepare(job);
+    }
+
+    void playback(String id, Event event) {
+        Job job = jobs.get(id);
+        if (job != null && job.preview != null) job.trace.mark(event);
     }
 
     @OptIn(markerClass = UnstableApi.class)
@@ -105,11 +120,17 @@ final class DownloadQueue {
         jobs.remove(video.id());
         jobs.put(video.id(), job);
         job.detail = "";
+        Event action = job.state == State.FAILED ? Event.RETRY_TAP : Event.DOWNLOAD_TAP;
+        if (job.preview == null || (action == Event.RETRY_TAP && job.task == null))
+            job.trace = DiscoverDiagnostics.start(action);
+        else job.trace.mark(action);
         if (job.audio != null || job.task != null) {
             // Promote the existing preview, even if it is still being fetched.
+            job.trace.mark(Event.REUSED_PREVIEW);
             job.state = State.ACTIVE;
             if (job.audio != null) publish(job);
         } else {
+            job.trace.mark(Event.QUEUED);
             job.state = State.QUEUED;
             next();
         }
@@ -132,18 +153,21 @@ final class DownloadQueue {
         Bitmap listed = thumbnail.apply(job.video);
         boolean preview = job.preview != null;
         job.progress = -1;
+        Trace trace = job.trace;
         int ticket = ++job.generation;
         PreviewStream stream = new PreviewStream(source -> ctx.runOnUiThread(() -> {
             if (closed || ticket != job.generation) return;
             job.stream = source;
+            trace.mark(Event.STREAM_READY);
             if (job.preview != null) job.preview.accept(source.uri());
         }));
         job.task = transfers.submit(() -> {
             try {
+                trace.mark(Event.WORKER_STARTED);
                 AudioDownload.Prepared audio = AudioDownload.prepare(ctx, URI.create(job.video.url()), engine,
                         () -> Artwork.cover(job.video, listed), value -> ctx.runOnUiThread(() -> {
                             if (ticket == job.generation) progress(job, value);
-                        }), stream, preview);
+                        }), stream, preview, trace);
                 ctx.runOnUiThread(() -> {
                     if (closed || ticket != job.generation) { audio.close(); return; }
                     job.task = null;
@@ -152,6 +176,7 @@ final class DownloadQueue {
                     if (job.state == State.ACTIVE) publish(job);
                 });
             } catch (IOException | SecurityException | IllegalStateException e) {
+                trace.mark(Event.FAILED);
                 ctx.runOnUiThread(() -> {
                     if (closed || ticket != job.generation) return;
                     job.task = null;
@@ -161,6 +186,7 @@ final class DownloadQueue {
                     if (job.preview != null) job.preview.accept(null);
                 });
             } catch (InterruptedException e) {
+                trace.mark(Event.CANCELLED);
                 Thread.currentThread().interrupt();
             }
         });
@@ -178,9 +204,12 @@ final class DownloadQueue {
     private void publish(Job job) {
         job.progress = 1000;
         AudioDownload.Prepared audio = job.audio;
+        Trace trace = job.trace;
         job.task = files.submit(() -> {
             try {
+                trace.mark(Event.PUBLISH_STARTED);
                 AudioDownload.Saved saved = AudioDownload.publish(ctx, audio);
+                trace.mark(Event.SAVED);
                 if (!saved.embedded() && saved.cover() != null) {
                     try { Artwork.remember(ctx.getApplicationContext(), saved.uri(), saved.cover()); }
                     catch (IOException | RuntimeException e) {
@@ -197,8 +226,10 @@ final class DownloadQueue {
                     ctx.refresh();
                 });
             } catch (IOException | SecurityException | IllegalStateException e) {
+                trace.mark(Event.FAILED);
                 ctx.runOnUiThread(() -> { if (!closed) failed(job, e.getMessage()); });
             } catch (InterruptedException e) {
+                trace.mark(Event.CANCELLED);
                 Thread.currentThread().interrupt();
             }
         });
@@ -221,10 +252,16 @@ final class DownloadQueue {
     void release(String id) {
         Job job = jobs.get(id);
         if (job == null) return;
+        if (job.preview != null) job.trace.mark(Event.PREVIEW_CLOSED);
         job.preview = null;
         if (job.pending()) return;
         job.stream = null;
-        if (job.task != null) { job.generation++; job.task.cancel(true); job.task = null; }
+        if (job.task != null) {
+            job.trace.mark(Event.CANCELLED);
+            job.generation++;
+            job.task.cancel(true);
+            job.task = null;
+        }
         if (job.audio != null) { files.execute(job.audio::close); job.audio = null; }
         if (job.state == null) jobs.remove(id);
     }
@@ -269,6 +306,8 @@ final class DownloadQueue {
         for (Job job : finished) row(block, job);
         if (buttons.isEmpty()) history.message("No recent downloads.");
         else history.body.addView(block);
+        ui.gap(history.body, 12);
+        history.body.addView(ui.pill("Export diagnostics", false, ctx::exportDiscoverDiagnostics), Ui.MATCH, Ui.WRAP);
     }
 
     private void row(LinearLayout block, Job job) {
@@ -334,6 +373,7 @@ final class DownloadQueue {
         if (history != null) history.dialog.dismiss();
         transfers.shutdownNow();
         for (Job job : jobs.values()) {
+            if (job.pending()) job.trace.mark(Event.CANCELLED);
             if (job.task != null) job.task.cancel(true);
             if (job.audio != null) files.execute(job.audio::close);
         }
