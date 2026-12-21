@@ -19,6 +19,7 @@ switch inside it. They can be reviewed independently.
 - [ ] `NAV-05` Restore the selected tab, Library filter/group, open playlist and Discover query when Android recreates the screen.
 - [ ] `NAV-06` Adapt to large text and short screens with scrolling content; in landscape Library, controls and results scroll separately.
 - [ ] `NAV-07` Give screen readers labeled controls, headings, tab positions, playback states and a defined focus order. Support keyboard or accessibility actions on the seek bar.
+- [ ] `NAV-08` Type a Library filter, dismiss the keyboard, switch to Discover and immediately tap its search field. The first keystroke belongs to Discover. Switching back or rotating the device must keep the two queries separate.
 
 ## Library: audio access and folders
 

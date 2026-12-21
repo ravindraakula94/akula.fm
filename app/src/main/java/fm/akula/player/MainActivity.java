@@ -17,10 +17,13 @@ import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.OperationCanceledException;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -85,6 +88,9 @@ public final class MainActivity extends ComponentActivity {
     private final Runnable republishCredits = this::applyLastScan;
     private boolean creditsDirty;
     private String lookupWarning = "";
+    private LinearLayout root;
+    private FrameLayout content;
+    private final LinearLayout[] pages = new LinearLayout[DESTINATIONS.length];
     private final View[] screens = new View[DESTINATIONS.length];
     private final Button[] tabs = new Button[DESTINATIONS.length];
     private int tab;
@@ -113,7 +119,7 @@ public final class MainActivity extends ComponentActivity {
                 this::lookupFailed, track -> AutoLyrics.diagnose(getApplicationContext(), lyricQuery(track)));
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         boolean compact = ui.shortLandscape();
-        LinearLayout root = ui.col();
+        root = ui.col();
         root.setBackgroundColor(Ui.BG);
         root.setFocusableInTouchMode(true);
         LinearLayout brand = ui.row();
@@ -128,9 +134,8 @@ public final class MainActivity extends ComponentActivity {
         brand.addView(local);
         brand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.addView(brand);
-        FrameLayout content = new FrameLayout(this);
+        content = new FrameLayout(this);
         ui.fill(root, content);
-        LinearLayout[] pages = new LinearLayout[screens.length];
         for (int i = 0; i < pages.length; i++) {
             pages[i] = ui.col();
             ui.pad(pages[i], compact ? 12 : 16, compact ? 2 : 4);
@@ -191,10 +196,21 @@ public final class MainActivity extends ComponentActivity {
     }
     private void show(int n) {
         if (tab == 2 && n != 2) stopPreview();
+        if (tab != n && root.isAttachedToWindow()) {
+            // A touch that began on the outgoing page must not finish on its hidden editor.
+            long now = SystemClock.uptimeMillis();
+            MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            try { content.dispatchTouchEvent(cancel); }
+            finally { cancel.recycle(); }
+            // Hiding the IME alone leaves its previous input connection active.
+            if (screens[tab].hasFocus() || getCurrentFocus() == null) root.requestFocus();
+        }
         View focus = getCurrentFocus();
         if (focus != null) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(), 0);
         tab = n;
         for (int i = 0; i < screens.length; i++) {
+            pages[i].setDescendantFocusability(i == n
+                    ? ViewGroup.FOCUS_BEFORE_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             screens[i].setVisibility(i == n ? View.VISIBLE : View.GONE);
             tabs[i].setSelected(i == n);
         }
