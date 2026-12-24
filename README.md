@@ -154,7 +154,7 @@ Good to know:
 ### Song options
 
 <p align="center">
-  <img src="docs/screenshots/song-menu.png" width="260" alt="A song's options: add to a playlist, new playlist, song details, remove from library and delete from device">
+  <img src="docs/screenshots/song-menu.png" width="260" alt="A song's options: add to a playlist, new playlist, info, remove from library and delete from device">
 </p>
 
 Tap **•••** (**More options**) next to any song in **Library** to see its options:
@@ -163,7 +163,7 @@ Tap **•••** (**More options**) next to any song in **Library** to see its 
 | --- | --- |
 | **Add to** *playlist name* | Adds the song to that playlist. |
 | **+ New playlist** | Makes a new playlist that starts with this song. |
-| **Song details** | Fixes the song's artist, album, lyrics or cover. |
+| **Info** | Shows the song's cover, details and complete lyrics, and lets you change them. |
 | **Remove from library** | Hides the song. The file stays on your device. |
 | **Delete from device** | Permanently deletes the audio file. |
 
@@ -230,44 +230,52 @@ Good to know:
 ### Fix a song's details, lyrics or cover
 
 <p align="center">
-  <img src="docs/screenshots/song-details.png" width="260" alt="The Song details card with Search Apple catalog, the Edit manually form and the Lyrics and Cover sections">
+  <img src="docs/screenshots/song-details.png" width="260" alt="The song's Info">
 </p>
 
 akula.fm identifies your songs by itself using Apple's music catalog, and finds
-lyrics on LRCLIB. It does this while the app is open. When something is wrong
-or missing, open **Song details**: tap **•••** next to a song and choose
-**Song details**, or tap **•••** at the top of **Now Playing**.
+lyrics on LRCLIB. It does this while the app is open. **Info** shows what it
+found: the song's cover, title, artist, album and length, with the complete
+lyrics below. To open it, tap **•••** next to a song and choose **Info**.
 
-The card starts with the song's title, artist, album and length, and a status
-such as **Matched automatically** or **No match yet**.
+When something is wrong or missing, tap **Edit**. If akula.fm needs your help,
+the button says **Which song is this?** instead. From **Now Playing**, the
+pencil at the top (**Edit info**) takes you straight there.
 
-#### Artist and album
+You change things by tapping a choice. It's saved right away and shows at the
+top, and you can tap another one if it doesn't fit. Tap **Done** when you're
+finished.
 
-- Under **SUGGESTED MATCHES**, tap a match to use it.
-- Or open **Search Apple catalog**, change the search if you like, and tap **Search**.
-- Or open **Edit manually**, type the title, artist and album yourself, and
-  tap **Save**. Separate several artists with `,` or `&`.
-- **Use file tags** goes back to the details saved in the file.
-  **Retry auto-lookup** searches again.
+#### Song
+
+- Tap the match that fits. Each one shows how its length compares with your
+  file, such as **Same length** or **13 s shorter**.
+- To find other songs, tap **Search**, change the words if you like, and tap
+  **Search** again. The results join the list.
+- Or tap **Type it yourself**, enter the title, artist and album, and tap
+  **Save**. Separate several artists with `,` or `&`.
+- **Keep the file's name** goes back to the details saved in the file.
+- **•••** has **Look it up again** and the **Lookup log**.
 
 #### Lyrics
 
-- Lyrics need a matched artist and album first.
-- Under **LYRICS**, tap one of the suggested lyrics to preview it, then tap
-  **Use these lyrics**.
-- Or open **Search LRCLIB** and search with your own title, artist and album.
-- **Retry lyrics lookup** searches again. **Clear manual lyrics** undoes your choice.
+- Lyrics need a recognised song first.
+- Tap the lyrics that fit. Each choice shows its first two lines; tap **Done**
+  to read all of them.
+- Or tap **Search** and search with your own title, artist and album.
+- **•••** has **Look them up again**, which also undoes your choice, and the
+  **Lookup log**.
 
 #### Cover
 
-- Under **COVER**, tap **Generate thumbnails** to find YouTube thumbnails that
-  match the song's title. If the first two covers are offscreen, the card
-  scrolls smoothly into position to show them as soon as they load.
-- Tap a thumbnail to make it the song's cover. If the player is using the
-  file, you'll see the new cover right away without interrupting playback.
-  akula.fm remembers your latest choice, even if you close the app, and
-  writes it to the file when the player releases it. Android may ask you
-  to allow the change for files that akula.fm didn't save.
+- Tap **Find covers on YouTube** to look for thumbnails that match the song's
+  title. Nothing is sent to YouTube before that.
+- Tap a cover to use it. The song's earlier cover stays first in the list, so
+  you can put it back until you close **Info**.
+- If the player is using the file, you'll see the new cover right away without
+  interrupting playback. akula.fm remembers your latest choice, even if you
+  close the app, and writes it to the file when the player releases it. Android
+  may ask you to allow the change for files that akula.fm didn't save.
 
 Your fixes to details and lyrics are saved in akula.fm only; your audio files
 don't change. Once a cover is saved inside the audio file, it stays if you
@@ -334,27 +342,29 @@ include ringtones and voice notes. Hide them with an exclusion pattern such as
 
 **Artists** and **Albums** only list songs akula.fm has identified. It does
 this while the app is open, so give it a little time. If a song still isn't
-there, open **Song details** and pick a match, or edit the details yourself.
+there, open its **Info**, tap **Edit** and pick a match, or type the details
+yourself.
 
 ### A song has the wrong artist or album
 
-Open **Song details**. Pick another suggested match, search Apple's catalog,
-or edit the details yourself. **Show lookup log** shows what akula.fm searched
-for and why it turned down a match.
+Open the song's **Info** and tap **Edit**. Pick another match, search Apple's
+catalog, or type the details yourself. **Lookup log**, behind **•••**, shows
+what akula.fm searched for and why it turned down a match.
 
 ### A song has no cover
 
-Songs without a cover show a drawn record sleeve. To add a cover, open
-**Song details** and tap **Generate thumbnails**. Covers can be saved inside
-most MP3, M4A, FLAC, Opus and Ogg files. For other formats, akula.fm tells you
-the file can't hold a cover.
+Songs without a cover show a drawn record sleeve. To add a cover, open the
+song's **Info**, tap **Edit**, then **Cover** and **Find covers on YouTube**.
+Covers can be saved inside most MP3, M4A, FLAC, Opus and Ogg files. For other
+formats, akula.fm tells you the file can't hold a cover.
 
 ### Lyrics aren't found
 
-- Lyrics need a matched artist and album first. Fix those in **Song details**.
-- Then open **Search LRCLIB**. Try clearing the album or shortening the title.
+- Lyrics need a recognised song first. Pick it in **Info**.
+- Then open the **Lyrics** tab and tap **Search**. Try clearing the album or
+  shortening the title.
 - Not every song has lyrics on LRCLIB.
-- **Show lyrics log** shows what akula.fm tried.
+- **Lookup log**, behind **•••**, shows what akula.fm tried.
 - akula.fm prefers lyrics in Latin letters. For songs written in other
   scripts, it may convert the words automatically. The lyrics' source then
   says "(automatic romanization)".
@@ -403,9 +413,9 @@ so showing them never goes online. akula.fm contacts these services:
 
 | Service | When | What it sends |
 | --- | --- | --- |
-| YouTube | When you search in **Discover**, tap **Find more**, preview or download a result, or tap **Generate thumbnails**. Thumbnails load from YouTube too. | Your search words, or the artist's or album's name for **Find more**. For **Generate thumbnails**, the song's title. For previews and downloads, the video's address. |
-| Apple's music catalog (`itunes.apple.com`) | Automatically while akula.fm is open, to identify songs it hasn't checked yet, and when you use **Search Apple catalog** | Search words made from a song's title and, sometimes, its album, artist or film. For **Search Apple catalog**, the words you type. |
-| LRCLIB (`lrclib.net`) | Automatically while akula.fm is open, to find lyrics for identified songs (the song that's playing goes first), and when you use **Search LRCLIB** | A song's title, artist, album and length |
+| YouTube | When you search in **Discover**, tap **Find more**, preview or download a result, or tap **Find covers on YouTube**. Thumbnails load from YouTube too. | Your search words, or the artist's or album's name for **Find more**. For **Find covers on YouTube**, the song's title. For previews and downloads, the video's address. |
+| Apple's music catalog (`itunes.apple.com`) | Automatically while akula.fm is open, to identify songs it hasn't checked yet, and when you search or pick a match under **Song** in **Info** | Search words made from a song's title and, sometimes, its album, artist or film. When you search, the words you type. |
+| LRCLIB (`lrclib.net`) | Automatically while akula.fm is open, to find lyrics for identified songs (the song that's playing or open in **Info** goes first), and when you search under **Lyrics** in **Info** | A song's title, artist, album and length |
 
 - The automatic lookups are always on. They only run while akula.fm is on
   screen. There's no setting to turn them off.

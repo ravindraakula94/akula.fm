@@ -48,14 +48,17 @@ switch inside it. They can be reviewed independently.
 - [ ] `LIB-09` From a song's **More options**, choose **Remove from library** to hide unwanted recordings from Songs, Artists, Albums and automatic lookups without deleting the audio file.
 - [ ] `LIB-10` From a song's **More options**, choose **Delete from device** and confirm to permanently delete its audio file. The song also leaves the play queue and every playlist. Android asks for approval first when this installation didn't save the file, for example songs from another app or from before a reinstall.
 - [ ] `LIB-11` On an open artist or album, **Find more** switches to Discover and searches YouTube for that artist, or for the album name with its credit.
-- [ ] `LIB-12` From a Library song's **More options**, open **Song details** to inspect lookup status and logs, pick a suggested Apple catalog candidate, search Apple's catalog with an editable query, edit Title/Artist/Album manually, restore file tags, retry automatic lookup, inspect lyrics logs, choose suggested/searched LRCLIB lyrics, clear manual lyrics, retry lyrics lookup, or generate YouTube thumbnail candidates by track title and choose a cover to embed in the audio file.
+- [ ] `LIB-12` From a Library song's **More options**, open **Info** to read the song's cover, title, artist, album, length and complete lyrics, which scroll together and name their source at the end. **Edit** changes them in the same sheet; it says **Which song is this?** in mint when the artist isn't known or suggestions are waiting. Android Back goes one step at a time: form, choices, reading, closed.
+- [ ] `LIB-13` Under **Song** in **Info**, tap a suggested match, a result of an Apple catalog **Search**, a name from **Type it yourself**, or **Keep the file's name**. Each choice applies at once and shows at the top; length notes compare it with the file. **•••** has **Look it up again** and the **Lookup log**.
+- [ ] `LIB-14` Under **Lyrics** in **Info**, tap the words that fit from the suggestions or an LRCLIB **Search**; each shows its first two lines. **•••** has **Look them up again**, which also clears a manual choice, and the **Lookup log**.
+- [ ] `LIB-15` Under **Cover** in **Info**, tap **Find covers on YouTube** to search by track title only, then a cover to embed it in the audio file. The song's earlier cover stays first and can be put back until the sheet closes. A cover that is only saved in the app offers **Try again**.
 
 ## Library: automatic song info
 
 Automatic identification and online lyrics are **always on**; there is no setup card or settings. While the app is open, Apple receives recording search terms such as song title, artist and film, and LRCLIB receives a confirmed recording's title, artist, album and duration. Audio files, folder paths and playlists are never sent.
 
-- [ ] `AUTO-01` **Automatic recording identification** checks existing and newly added songs against Apple's catalog while the app is open and saves lookup diagnostics and top candidates per track. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs until you pick a candidate, search Apple's catalog, or edit details manually in **Song details**. Manual choices and edits are respected and never overwrite audio files.
-- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB, saving lookup diagnostics and candidate matches per track. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. Credits count as the same artist when they share a name, because LRCLIB often spells long film-song credits differently. When automatic lookup misses or hits conflicting candidates, open **Song details** to inspect the lyrics log, preview and apply a suggested candidate, or run a relaxed **Search LRCLIB** query; manual lyrics choices are kept and never overwritten automatically.
+- [ ] `AUTO-01` **Automatic recording identification** checks existing and newly added songs against Apple's catalog while the app is open and saves lookup diagnostics and top candidates per track. Confirmed credits update Artists, Albums and the player; ambiguous songs stay in Songs until you pick a match, search Apple's catalog, or type the details in **Info**. Manual choices and edits are respected and never overwrite audio files.
+- [ ] `AUTO-02` **Lyrics** for confirmed recordings come from the file's embedded words when they are in Latin letters, otherwise from LRCLIB, saving lookup diagnostics and candidate matches per track. LRCLIB words with the recording's length come first; if there are none, words for another edit with the same title, artist and album are used. Credits count as the same artist when they share a name, because LRCLIB often spells long film-song credits differently. When automatic lookup misses or hits conflicting candidates, open the **Lyrics** tab in **Info** to read the lookup log, tap a suggested candidate, or run a relaxed LRCLIB **Search**; manual lyrics choices are kept and never overwritten automatically.
 
 ## Playlists
 
@@ -83,7 +86,7 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `PLAY-06` Toggle **Shuffle** and remember the choice for later playback sessions.
 - [ ] `PLAY-07` Cycle **Repeat off → Repeat all → Repeat one** and remember the choice.
 - [ ] `PLAY-08` Report player connection or file playback failures instead of leaving an unresponsive control without explanation.
-- [ ] `PLAY-09` Use **Song details** in the expanded sheet header to inspect or edit artist, album, lyrics, or cover art for the currently playing library song without closing Now Playing or stopping playback.
+- [ ] `PLAY-09` Tap the pencil (**Edit info**) in the expanded sheet header to open **Info** at its choices for the playing library song. **Done**, Back or the arrow returns to Now Playing, which kept playing and shows the changes.
 
 ## Sleep timer
 
@@ -107,7 +110,7 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `CARD-07` Open the sheet on artwork and reset to artwork on a track change. Refreshing an unchanged lyric does not reset its reading position.
 - [ ] `CARD-08` After an update, move covers that earlier versions kept only in private storage into their downloaded songs, keeping each song's details and saved lyrics without another lookup. A song in the play queue moves on a later launch; a file the app can't change keeps its private copy.
 
-- [ ] `CARD-09` In **Song details**, **Generate thumbnails** scrolls smoothly just far enough to reveal the first two loaded covers, or the only cover if just one loads. If they're already visible, the card stays put. Later results must not interrupt manual scrolling.
+- [ ] `CARD-09` In **Info**, **Find covers on YouTube** scrolls smoothly just far enough to reveal the first two loaded covers, or the only cover if just one loads. If they're already visible, the sheet stays put. Later results must not interrupt manual scrolling.
 - [ ] `CARD-10` Change the current song's cover without interrupting playback or restarting a paused track. Show the latest selection immediately, retain it across app restarts, and embed it once the player releases the song.
 
 ## Discover: search, audio previews and downloads

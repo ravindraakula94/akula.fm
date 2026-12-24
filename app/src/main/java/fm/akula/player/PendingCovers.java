@@ -157,7 +157,7 @@ final class PendingCovers {
             MainActivity activity = latest.get();
             if (activity != null && !activity.isDestroyed()) activity.coverResult(request, result, callback);
             else if (result.status() == CoverEmbedder.Status.NEEDS_CONSENT)
-                consent(request.id, "Android write permission is required. Retry in Song details.", callback);
+                consent(request.id, "Android write permission is required. Retry in Info.", callback);
             else if (callback != null) callback.accept(result);
         });
     }

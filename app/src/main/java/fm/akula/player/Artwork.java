@@ -166,6 +166,22 @@ final class Artwork {
         if (bitmap == null) throw new IOException("Unreadable cover image.");
         try { return encode(bitmap); } finally { bitmap.recycle(); }
     }
+    /** A song's cover just as it's saved, so that it can be put back later, or null. Opens files, so call it off the UI thread. */
+    static Cover original(Context app, Uri track) {
+        try (MediaMetadataRetriever metadata = new MediaMetadataRetriever()) {
+            for (File saved : new File[]{PendingCovers.image(app, track), coverFile(app, track)}) {
+                if (saved == null || !saved.isFile()) continue;
+                try { return jpeg(new AtomicFile(saved).readFully()); }
+                catch (IOException e) { Log.i("AkulaArtwork", "Unreadable saved cover; checking the next one", e); }
+            }
+            metadata.setDataSource(app, track);
+            byte[] picture = metadata.getEmbeddedPicture();
+            return picture == null ? null : jpeg(picture);
+        } catch (IOException | RuntimeException e) {
+            Log.w("AkulaArtwork", "Could not read the track cover", e);
+            return null;
+        }
+    }
     private static Cover encode(Bitmap bitmap) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) throw new IOException("Could not encode the cover.");

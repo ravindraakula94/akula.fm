@@ -229,8 +229,8 @@ public class CoverEmbedderTest {
                             pickedLatch.countDown();
                         });
                 holder.set(picker);
-                Button generate = findButton(picker.view(), "Generate thumbnails");
-                assertNotNull("Generate thumbnails button must exist", generate);
+                Button generate = findButton(picker.view(), "Find covers on YouTube");
+                assertNotNull("The search button must exist", generate);
                 generate.performClick();
             });
 
@@ -238,7 +238,7 @@ public class CoverEmbedderTest {
             AtomicReference<View> firstTile = new AtomicReference<>();
             while (firstTile.get() == null && SystemClock.elapsedRealtime() < deadline) {
                 scenario.onActivity(activity -> {
-                    View tile = findByContentDescription(holder.get().view(), "Thumbnail candidate 1");
+                    View tile = findByContentDescription(holder.get().view(), "Cover 1, Hidden Video Title 1");
                     if (tile != null) firstTile.set(tile);
                 });
                 if (firstTile.get() == null) SystemClock.sleep(50);
@@ -248,7 +248,7 @@ public class CoverEmbedderTest {
             assertNotNull("First thumbnail candidate tile should render", firstTile.get());
             scenario.onActivity(activity -> {
                 View root = holder.get().view();
-                assertNotNull(findByContentDescription(root, "Thumbnail candidate 2"));
+                assertNotNull(findByContentDescription(root, "Cover 2, Hidden Video Title 2"));
                 assertNull("Grid must not display video titles", findTextContaining(root, "Hidden Video Title"));
                 assertNull("Grid must not display channel names", findTextContaining(root, "Hidden Channel"));
                 firstTile.get().performClick();
@@ -305,7 +305,7 @@ public class CoverEmbedderTest {
                 scenario.onActivity(activity -> assertEquals("Do not reveal placeholders", 0, scroll.getScrollY()));
                 second.countDown();
                 BooleanSupplier pairRevealed = () -> {
-                    View tile = findByContentDescription(picker.view(), "Thumbnail candidate 4");
+                    View tile = findByContentDescription(picker.view(), "Cover 4");
                     if (tile == null) return false;
                     Rect bounds = new Rect();
                     tile.getDrawingRect(bounds);
@@ -314,11 +314,11 @@ public class CoverEmbedderTest {
                 };
                 awaitOnMain("First pair was not revealed before the last result", pairRevealed);
                 scenario.onActivity(activity -> {
-                    Button generate = findButton(picker.view(), "Generate thumbnails");
+                    View question = findTextContaining(picker.view(), "Which cover?");
                     Rect bounds = new Rect();
-                    generate.getDrawingRect(bounds);
-                    scroll.offsetDescendantRectToMyCoords(generate, bounds);
-                    assertTrue("Keep Generate in view", bounds.top >= scroll.getScrollY());
+                    question.getDrawingRect(bounds);
+                    scroll.offsetDescendantRectToMyCoords(question, bounds);
+                    assertTrue("Keep the question in view", bounds.top >= scroll.getScrollY());
                     scroll.scrollTo(0, 0);
                 });
                 last.countDown();
@@ -371,7 +371,7 @@ public class CoverEmbedderTest {
     }
 
     private boolean thumbnailLoaded(View root, int number) {
-        ViewGroup tile = (ViewGroup) findByContentDescription(root, "Thumbnail candidate " + number);
+        ViewGroup tile = (ViewGroup) findByContentDescription(root, "Cover " + number);
         return tile != null && ((ImageView) tile.getChildAt(0)).getDrawable() instanceof BitmapDrawable;
     }
 

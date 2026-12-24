@@ -736,9 +736,9 @@ public class DeviceTest {
             Library.Source song;
             try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
                 find(By.desc("More options for " + title)).click();
-                find(By.text("Song details")).click();
-                assertNull("Details opened before the file's own tags were known",
-                        device.wait(Until.findObject(By.text("SONG DETAILS")), 2000));
+                find(By.text("Info")).click();
+                assertNull("Info opened before the file's own tags were known",
+                        device.wait(Until.findObject(By.text("INFO")), 2000));
                 find(By.text("Reading local audio..."));
                 find(By.desc("More options for " + title)).click();
                 find(By.text("Remove from library")).click();
