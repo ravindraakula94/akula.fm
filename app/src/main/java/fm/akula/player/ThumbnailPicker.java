@@ -144,6 +144,9 @@ final class ThumbnailPicker {
         LinearLayout.LayoutParams gridLp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
         gridLp.setMargins(-ring(), -ring(), -ring(), -ring());
         root.addView(grid, gridLp);
+        // The rings also reach into the question's line, which would make a screen reader start with the covers.
+        grid.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        Ui.readAfter(grid, ask.text);
 
         findButton = ui.pill("Find covers on YouTube", false, this::generate);
         LinearLayout.LayoutParams findLp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
