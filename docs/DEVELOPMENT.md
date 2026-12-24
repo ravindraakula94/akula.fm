@@ -58,6 +58,9 @@ Only `-Upload` uses the authenticated GitHub CLI. It attaches **only the APK**
 to a draft prerelease in this repository, never marked latest. Keep it a
 draft; public releases require the [corresponding source](#license-and-corresponding-source).
 
+Number previews from 1 again after a release such as 0.8.0 to 0.9.0, and
+otherwise add 1 each time. `-Upload` refuses any other number.
+
 ## UI feature checklist
 
 The screen-by-screen inventory of the app's current features, with IDs such as
@@ -349,6 +352,7 @@ software license does not grant permission to download media.
    Windows Authenticode key or install the Android certificate as a trusted CA.
 
 2. Bump **both** `versionCode` and `versionName` in [app/build.gradle](../app/build.gradle),
+   set the debug suffix back to `-preview.1` if the first or second number changed,
    commit all release inputs, and tag that commit `v<versionName>`.
    Install Android Build Tools 35.0.0. From a
    clean checkout of the tag, run:

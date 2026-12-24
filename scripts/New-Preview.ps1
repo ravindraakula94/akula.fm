@@ -35,6 +35,14 @@ Write-Host "Verified preview: $apk"
 if ($Upload) {
     Push-Location -LiteralPath $root
     try {
+        # Preview numbers start again at 1 with each new release line, such as 0.8 to 0.9.
+        $line, $number = [regex]::Match($version, '^([0-9]+\.[0-9]+)\.[0-9]+-preview\.([0-9]+)$').Groups[1, 2].Value
+        $tags = gh release list --limit 100 --json tagName --jq '.[].tagName'
+        if ($LASTEXITCODE -ne 0) { throw 'Could not read the existing previews.' }
+        $last = $tags | ForEach-Object { [regex]::Match($_, "^v$([regex]::Escape($line))\.[0-9]+-preview\.([0-9]+)$") } |
+            Where-Object Success | ForEach-Object { [int]$_.Groups[1].Value } | Measure-Object -Maximum
+        $next = [int]$last.Maximum + 1
+        if ([int]$number -ne $next) { throw "The next $line preview is -preview.$next, not -preview.$number. Set it in app\build.gradle." }
         gh release create "v$version" $apk --draft --prerelease --latest=false --title "akula.fm $version" --notes $Notes
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the private preview draft.' }
     } finally { Pop-Location }
