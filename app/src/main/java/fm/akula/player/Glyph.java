@@ -10,7 +10,7 @@ import android.graphics.drawable.Drawable;
 
 final class Glyph extends Drawable {
     enum Mark { PLAY, PAUSE, PREVIOUS, NEXT, BACK_10, FORWARD_10, SHUFFLE, REPEAT, REPEAT_ONE, DOWN,
-        DOWNLOAD, DOWNLOAD_RING, QUEUED, SAVED, HISTORY, CLOSE, SEARCH, FOLDER, REFRESH, MORE,
+        DOWNLOAD, DOWNLOAD_RING, QUEUED, SAVED, PLUS, HISTORY, CLOSE, SEARCH, FOLDER, REFRESH, MORE,
         FORWARD, ARTIST, ALBUM, PLAYLIST, LIBRARY, DISCOVER, WAVE, OPEN_VIDEO }
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -131,6 +131,10 @@ final class Glyph extends Drawable {
             case SAVED -> {
                 pen.setStyle(Paint.Style.STROKE);
                 line(c, 4, 12, 10, 18, 20, 6);
+            }
+            case PLUS -> {
+                pen.setStyle(Paint.Style.STROKE);
+                line(c, 12, 5, 12, 19); line(c, 5, 12, 19, 12);
             }
             case SEARCH -> {
                 pen.setStyle(Paint.Style.STROKE); c.drawCircle(10, 10, 6, pen); line(c, 14.5f, 14.5f, 20, 20);

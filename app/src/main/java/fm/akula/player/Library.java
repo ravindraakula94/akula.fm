@@ -270,6 +270,13 @@ final class Library {
                 ? "" : s;
     }
     static Source defaultSource(Track t) { return new Source(t.uri().toString(), -1, -1, ""); }
+    /** A song's own address, then any others that lead to it, such as ones from the extra folder. */
+    static ArrayList<String> addresses(Map<String,Track> byUri, Uri song) {
+        ArrayList<String> uris = new ArrayList<>(List.of(song.toString()));
+        for (Map.Entry<String,Track> entry : byUri.entrySet())
+            if (entry.getValue().uri().equals(song) && !uris.contains(entry.getKey())) uris.add(entry.getKey());
+        return uris;
+    }
     static Info local(Source source, String artist, String albumArtist, boolean compilation) {
         String value = artist == null ? "" : clean(artist.replace('\0', ';').replace('\u001f', ';'));
         return new Info(source, Arrays.asList(CREDIT_BREAK.split(value)), albumArtist, compilation, "", "");

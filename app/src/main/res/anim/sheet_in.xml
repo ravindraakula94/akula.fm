@@ -1,0 +1,5 @@
+<translate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromYDelta="110%"
+    android:toYDelta="0"
+    android:duration="320"
+    android:interpolator="@interpolator/sheet" />

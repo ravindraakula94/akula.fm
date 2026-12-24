@@ -59,11 +59,11 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 
 ## Playlists
 
-- [ ] `LIST-01` Browse saved playlists by name with track counts. An empty collection shows **No playlists yet** and how to start.
+- [ ] `LIST-01` Browse saved playlists by name with track counts and a small stack of their newest covers, which fade in after the names. A playlist with one or two songs shows as many sleeves, and an empty one shows the playlist symbol. Songs without a cover are used only when there aren't enough covers. The stack follows every song added, removed, moved or deleted, and every new cover. An empty collection shows **No playlists yet** and how to start.
 - [ ] `LIST-02` **New playlist** creates a named playlist. The dialog reports empty or duplicate names.
-- [ ] `LIST-03` Open a playlist to see its ordered tracks, or **No tracks yet** with instructions. Use **All playlists** or Android Back to return.
-- [ ] `LIST-04` From a Library song's **More options**, choose **Add to [playlist]**; the app reports if the song is already there.
-- [ ] `LIST-05` From that same song menu, **+ New playlist** creates a playlist with the selected song as its first entry.
+- [ ] `LIST-03` Open a playlist to see its stack of covers beside its name and its ordered tracks, or **No tracks yet** with instructions. Use **All playlists** or Android Back to return.
+- [ ] `LIST-04` From a Library song's **More options**, **Add to playlist** opens a sheet with every playlist, its stack and its track count, in the same order as this tab. It opens as quickly with hundreds of playlists as with a few. Tap a playlist to add the song: its cover flies onto the stack, the count goes up and the sheet closes with **Added to [playlist]**. A tick and **has this song** mark playlists that already have it; tap one to take the song out and stay in the sheet. The down arrow, a tap outside or Android Back closes the sheet without changing anything.
+- [ ] `LIST-05` In that sheet, **New playlist** stays in view above the list, even when there are none yet. It turns into a name field with the keyboard open. **Create** or the keyboard's Done key makes a playlist with the selected song as its first entry. A name that's taken shows an error and keeps what was typed. Android Back returns to the list first.
 - [ ] `LIST-06` Tap a playlist track to start playing the available tracks in playlist order.
 - [ ] `LIST-07` Keep missing entries visible as **Unavailable track**, with a file/permissions hint and access to their options.
 - [ ] `LIST-08` **Move up** or **Move down** reorders a track by one position; only valid directions are offered.

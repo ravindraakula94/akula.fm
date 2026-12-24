@@ -37,6 +37,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.NestedScrollView;
 import java.util.List;
+import java.util.function.Consumer;
 
 final class Ui {
     static final int BG = 0xff101718, PANEL = 0xff1c2929, SOFT = 0xffaac1b9, INK = 0xffedf8f2, MINT = 0xff79e2b9;
@@ -209,28 +210,50 @@ final class Ui {
         if (!TextUtils.equals(view.getText(), value)) view.setText(value);
     }
 
-    record Row(String title, String detail, String duration, Glyph.Mark badge, Runnable tap, Runnable more) {}
+    /** {@code stack} fills a record stack that takes the place of the number or badge. */
+    record Row(String title, String detail, String duration, Glyph.Mark badge, Runnable tap, Runnable more, Consumer<RecordStack> stack) {
+        Row(String title, String detail, String duration, Glyph.Mark badge, Runnable tap, Runnable more) {
+            this(title, detail, duration, badge, tap, more, null);
+        }
+    }
     void rows(ListView list, List<Row> rows) {
         if (list.getAdapter() instanceof RowsAdapter adapter) adapter.replace(rows);
-        else {
-            list.setDivider(new InsetDrawable(new ColorDrawable(0xff293735), dp(43), 0, dp(4), 0));
-            list.setDividerHeight(dp(1));
-            list.setAdapter(new RowsAdapter(list, rows));
-        }
+        else list.setAdapter(new RowsAdapter(list, rows));
+    }
+    /** Fills the stacks on screen again, in case their songs or covers changed. */
+    void restack(ListView list) {
+        if (list.getAdapter() instanceof RowsAdapter adapter) adapter.restack();
     }
     private final class RowsAdapter extends BaseAdapter {
         final ListView list;
         List<Row> data;
-        RowsAdapter(ListView list, List<Row> data) { this.list = list; this.data = data; }
+        private int textStart;
+        RowsAdapter(ListView list, List<Row> data) { this.list = list; this.data = data; divide(); }
         void replace(List<Row> next) {
             boolean changed = next.size() != data.size();
             for (int i = 0; !changed && i < next.size(); i++) {
                 Row a = data.get(i), b = next.get(i);
                 changed = !a.title.equals(b.title) || !a.detail.equals(b.detail) || !a.duration.equals(b.duration)
-                        || a.badge != b.badge || (a.more == null) != (b.more == null);
+                        || a.badge != b.badge || (a.more == null) != (b.more == null) || (a.stack == null) != (b.stack == null);
             }
             data = next;
-            if (changed) notifyDataSetChanged();
+            divide();
+            if (changed) notifyDataSetChanged(); else restack();
+        }
+        /** Starts the divider where the text does: after a stack, or after a number or badge. */
+        private void divide() {
+            int start = dp(!data.isEmpty() && data.get(0).stack != null ? 78 : 43);
+            if (start == textStart) return;
+            textStart = start;
+            list.setDivider(new InsetDrawable(new ColorDrawable(0xff293735), start, 0, dp(4), 0));
+            list.setDividerHeight(dp(1));
+        }
+        void restack() {
+            for (int i = 0; i < list.getChildCount(); i++) {
+                int pos = list.getFirstVisiblePosition() + i;
+                if (list.getChildAt(i) instanceof RowView v && pos < getCount() && getItem(pos).stack != null)
+                    getItem(pos).stack.accept(v.stack());
+            }
         }
         @Override public int getCount() { return data.size(); }
         @Override public Row getItem(int pos) { return data.get(pos); }
@@ -248,10 +271,13 @@ final class Ui {
             v.detail.setText(item.detail);
             v.duration.setText(item.duration);
             v.duration.setVisibility(item.duration.isEmpty() ? View.GONE : View.VISIBLE);
-            v.number.setVisibility(item.badge == null ? View.VISIBLE : View.GONE);
+            v.number.setVisibility(item.badge == null && item.stack == null ? View.VISIBLE : View.GONE);
             v.badge.setVisibility(item.badge == null ? View.GONE : View.VISIBLE);
             if (item.badge == null) v.number.setText(Integer.toString(pos + 1));
             else ((Glyph)v.badge.getDrawable()).set(item.badge, MINT);
+            if (item.stack != null) item.stack.accept(v.stack());
+            else if (v.stack != null) v.stack.release();
+            if (v.stack != null) v.stack.setVisibility(item.stack == null ? View.GONE : View.VISIBLE);
             v.setContentDescription(item.title + ", " + item.detail + (item.duration.isEmpty() ? "" : ", " + item.duration));
             v.setOnClickListener(w -> dispatch(v, false));
             v.more.setVisibility(item.more == null ? View.GONE : View.VISIBLE);
@@ -265,6 +291,7 @@ final class Ui {
         final TextView title, detail, number, duration;
         final ImageView badge, arrow;
         final ImageButton more;
+        private RecordStack stack;
         RowView(Context context) {
             super(context);
             setGravity(Gravity.CENTER_VERTICAL);
@@ -294,6 +321,16 @@ final class Ui {
             addView(more, dp(48), dp(48));
             arrow = marker(Glyph.Mark.FORWARD, 16, SOFT);
             addView(arrow, dp(48), dp(48));
+        }
+        /** Made on first use, since only playlists have one. */
+        RecordStack stack() {
+            if (stack == null) {
+                stack = new RecordStack(Ui.this, 1);
+                LayoutParams size = new LayoutParams(WRAP, WRAP);
+                size.setMarginEnd(dp(3));
+                addView(stack, 0, size);
+            }
+            return stack;
         }
     }
     ImageView marker(Glyph.Mark mark, int size, int color) {

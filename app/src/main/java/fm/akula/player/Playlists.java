@@ -6,7 +6,9 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 final class Playlists extends SQLiteOpenHelper {
     record Entry(long id, String name, int count) {}
@@ -56,6 +58,41 @@ final class Playlists extends SQLiteOpenHelper {
     }
     void remove(long id, String uri) {
         getWritableDatabase().delete("songs", "list_id=? AND uri=?", new String[]{Long.toString(id),uri});
+    }
+    /** The playlists that hold a song under any of its addresses. */
+    Set<Long> holding(List<String> uris) {
+        Set<Long> ids = new HashSet<>();
+        for (String uri : uris) {
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT id FROM lists WHERE EXISTS "
+                    + "(SELECT 1 FROM songs WHERE list_id=lists.id AND uri=?)", new String[]{uri})) {
+                while (c.moveToNext()) ids.add(c.getLong(0));
+            }
+        }
+        return ids;
+    }
+    /** Creates a playlist that starts with a song, or changes nothing if either can't be saved. */
+    void create(String name, String uri) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            add(create(name), uri);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+    /** Adds a song unless it's already there under one of its addresses. Returns the playlist's size. */
+    int add(long id, List<String> uris) {
+        if (!holding(uris).contains(id)) add(id, uris.get(0));
+        return songs(id).size();
+    }
+    /** Takes a song out under every address it may be stored under. Returns the playlist's size. */
+    int remove(long id, List<String> uris) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String uri : uris) remove(id, uri);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+        return songs(id).size();
     }
     /** Drops every row for these URIs from all playlists, e.g. a deleted song and the folder URIs that alias it. */
     void removeEverywhere(List<String> uris) {
