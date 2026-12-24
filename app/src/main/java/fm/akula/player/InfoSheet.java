@@ -41,6 +41,8 @@ import java.util.function.IntConsumer;
  * shrinks to a thumbnail beside the song's name, with tabs and their choices below. The sheet keeps its place and size.
  */
 final class InfoSheet extends FrameLayout {
+    /** Between artist, album and length. Where the line wraps, the dot stays at its end. */
+    private static final String DOT = "\u00a0\u00a0\u00b7\u00a0 ";
     private static final Interpolator EASE = new PathInterpolator(.3f, .75f, .2f, 1);
     private static final int CLEAR = Ui.BG & 0xffffff, LENGTH = 430;
     private static final String[] TABS = {"Song", "Lyrics", "Cover"};
@@ -200,14 +202,15 @@ final class InfoSheet extends FrameLayout {
         Ui.updateText(title, song);
         Ui.updateText(name, song);
         Ui.updateText(whoTitle, song);
-        by.setText(credit(artist, album, length));
-        whoBy.setText(credit(artist, album, ""));
+        credit(by, artist, album, length);
+        credit(whoBy, artist, album, "");
     }
-    private static CharSequence credit(String artist, String album, String length) {
+    private static void credit(TextView view, String artist, String album, String length) {
         SpannableStringBuilder line = new SpannableStringBuilder(artist.isEmpty() ? "Artist not known" : artist);
         if (!artist.isEmpty()) line.setSpan(new ForegroundColorSpan(Ui.MINT), 0, line.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        for (String part : new String[]{album, length}) if (!part.isEmpty()) line.append(" \u00a0\u00b7\u00a0 ").append(part);
-        return line;
+        for (String part : new String[]{album, length}) if (!part.isEmpty()) line.append(DOT).append(part);
+        view.setText(line);
+        view.setContentDescription(line.toString().replace(DOT, ", "));
     }
     void lyrics(String text, String from) {
         words.setTextSize(17);
@@ -323,9 +326,9 @@ final class InfoSheet extends FrameLayout {
         int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
         full = Math.max(full, h);
         boolean typing = h < full * 4 / 5; // The keyboard has the rest.
-        int bar = ui.dp(56), thumb = ui.dp(70), top = ui.dp(60), tab = ui.dp(54);
+        int bar = ui.dp(beside ? 62 : 56), thumb = ui.dp(70), top = ui.dp(60), tab = ui.dp(54);
         int left = beside ? w * 42 / 100 : 0, column = w - left, foot = tall(base, beside ? left : w);
-        int hero = beside ? full : Math.min(w * 352 / 376, full * 352 / 746), start = beside ? ui.dp(14) : hero - ui.dp(75);
+        int hero = beside ? full : Math.min(w * 352 / 376, full * 352 / 746), start = beside ? ui.dp(10) : hero - ui.dp(75);
         turn = beside ? start : start - ui.dp(48);
         page.setPadding(beside ? ui.dp(8) : side, start, side, beside ? ui.dp(24) : foot + ui.dp(14));
 
@@ -338,7 +341,8 @@ final class InfoSheet extends FrameLayout {
         int names = Math.max(beside ? 0 : thumb, tall(who, nameWidth));
         int paneTop = beside ? tab + ui.dp(8) : top + names + ui.dp(22) + tab, paneEnd = beside ? h : h - foot + ui.dp(12);
         folded = typing && (beside || paneEnd - paneTop < ui.dp(170));
-        if (folded) paneTop = bar;
+        // In landscape only the arrow is left above the field, so the field may use the rest of that space.
+        if (folded) paneTop = beside ? 0 : bar;
         who.setVisibility(folded ? INVISIBLE : VISIBLE);
         tabs.setVisibility(folded ? INVISIBLE : VISIBLE);
         cover.fold(folded);
@@ -347,12 +351,12 @@ final class InfoSheet extends FrameLayout {
         put(read, left, 0, column, h);
         put(who, nameLeft, nameTop, nameWidth, names);
         put(tabs, beside ? left + ui.dp(8) : side, beside ? ui.dp(4) : top + names + ui.dp(16), beside ? column - ui.dp(72) : w - 2 * side, tab);
-        put(pane, left, paneTop, column, paneEnd - paneTop);
+        put(pane, left, paneTop, folded && beside ? column - bar : column, paneEnd - paneTop);
         put(base, 0, h - foot, beside ? left : w, foot);
         put(veil, left, 0, column, bar);
         put(label, side, 0, (beside ? left : w - bar) - side, bar);
         put(name, beside ? left + ui.dp(8) : side, 0, column - bar - (beside ? ui.dp(8) : side), bar);
-        put(close, w - bar, ui.dp(4), ui.dp(48), ui.dp(48));
+        put(close, w - bar + (bar - ui.dp(56)) / 2, (bar - ui.dp(48)) / 2, ui.dp(48), ui.dp(48));
         super.onMeasure(widthSpec, heightSpec);
     }
     private static int tall(View view, int width) {
