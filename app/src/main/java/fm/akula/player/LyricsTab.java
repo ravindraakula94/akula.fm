@@ -11,7 +11,7 @@ import java.util.Map;
 
 /** Which lyrics fit? The words in use, the app's other suggestions and what a search finds. */
 final class LyricsTab extends InfoTab {
-    private static final String PICK_FIRST = "Pick the song first, then its lyrics show up here.";
+    private static final String PICK_FIRST = "Pick the song first, then its lyrics show up here.", NONE = "none";
     /** Keyed by the words themselves, because saved lyrics don't tell where in the list they came from. */
     private final Map<String, Choice> rows = new LinkedHashMap<>();
     private TrackCredits.State song;
@@ -49,10 +49,13 @@ final class LyricsTab extends InfoTab {
             }
             suggested.forEach(rows::putIfAbsent);
         }
-        show(new ArrayList<>(rows.values()), chosen);
+        List<Choice> choices = new ArrayList<>(rows.values());
+        if (!rows.isEmpty() || info.silent())
+            choices.add(new Choice(NONE, "No lyrics", "", "", () -> info.saveLyrics(NONE, AutoLibrary.NO_LYRICS)));
+        show(choices, info.silent() ? NONE : chosen);
         boolean looking = known && info.lookingForLyrics();
-        ask.say(!known ? PICK_FIRST : looking ? "Looking for lyrics..." : rows.isEmpty() ? "No lyrics found." : "");
-        say(known && !looking && rows.isEmpty() && report != null && report.failed()
+        ask.say(!known ? PICK_FIRST : looking ? "Looking for lyrics..." : choices.isEmpty() ? "No lyrics found." : "");
+        say(known && !looking && choices.isEmpty() && report != null && report.failed()
                 ? "Couldn't look for lyrics. It will retry while the app is open." : "");
     }
 
