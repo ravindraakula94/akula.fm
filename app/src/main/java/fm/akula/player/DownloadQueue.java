@@ -244,6 +244,24 @@ final class DownloadQueue {
         if (job.preview == null) jobs.remove(job.video.id());
     }
 
+    /** Forgets saves whose file is gone, so the song can be previewed and downloaded again. */
+    void library(Library.Scan scan) {
+        for (Job job : jobs.values()) {
+            Uri saved = job.saved;
+            if (saved == null || scan.byUri().containsKey(saved.toString())) continue;
+            // The scan may have failed or started before this save, so ask MediaStore.
+            files.execute(() -> {
+                if (!ctx.gone(saved)) return;
+                ctx.runOnUiThread(() -> {
+                    if (closed || !saved.equals(job.saved)) return;
+                    forget(job);
+                    if (job.preview != null && job.audio == null) job.preview.accept(null);
+                    changed();
+                });
+            });
+        }
+    }
+
     void show() {
         history = ui.card("DISCOVER", "Recent downloads");
         history.stay("Clear finished", false, () -> {

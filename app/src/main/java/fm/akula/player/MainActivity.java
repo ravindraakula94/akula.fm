@@ -78,8 +78,8 @@ public final class MainActivity extends ComponentActivity {
     private Ui ui;
     PlayerBar player;
     PlaylistsPage playlists;
+    DiscoverPage discover;
     private LibraryPage library;
-    private DiscoverPage discover;
     private HiddenTracks hidden;
     private Exclusions exclusions;
     private TrackCredits credits;
@@ -495,7 +495,7 @@ public final class MainActivity extends ComponentActivity {
         } catch (RuntimeException failed) { return null; }
     }
     /** MediaStore reports a missing row as a SecurityException, so check whether it's already gone. */
-    private boolean gone(Uri uri) {
+    boolean gone(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, new String[]{MediaStore.Audio.Media._ID}, null, null, null)) {
             return c != null && c.getCount() == 0;
         } catch (RuntimeException e) { return false; }
@@ -645,6 +645,7 @@ public final class MainActivity extends ComponentActivity {
             byUri = result.byUri();
             warning = result.warning();
             playlists.library(byUri);
+            discover.library(raw);
             library.update(result, false);
             player.refreshMetadata();
             if (!failedCredits) autoLibrary.submit(visible, result);

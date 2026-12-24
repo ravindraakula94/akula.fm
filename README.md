@@ -183,7 +183,8 @@ If a song's file is missing, removed or hidden, the playlist shows
 5. Tap a download arrow to save a song to `Music/akula.fm`. You can queue
    several songs without previewing them first. A clock means queued. A ring
    replaces the arrow as the audio arrives, and a checkmark means the song
-   is in **Library**.
+   is in **Library**. If you delete the song, the arrow comes back so you can
+   download it again.
 6. Tap the history icon beside **Discover** to see **Recent downloads**.
    It shows the queue, saved filenames and errors, even after another search.
    Tap the retry arrow to try a failed song again. **Clear finished** removes

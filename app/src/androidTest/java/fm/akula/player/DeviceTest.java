@@ -644,6 +644,52 @@ public class DeviceTest {
             }
         } finally { restoreDownloads(previous); }
     }
+    @Test public void deletedDownloadCanBePreviewedAndSavedAgain() throws Exception {
+        instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33
+                ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE");
+        YouTube.Video video = new YouTube.Video("again", "Deleted recording", "", "");
+        String name = "AkulaAgain" + UUID.randomUUID() + ".m4a", where = "relative_path=? AND _display_name=?";
+        String[] file = {AudioDownload.DIRECTORY, name};
+        Uri media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        AtomicInteger transfers = new AtomicInteger();
+        String previous = resetDownloads();
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            activity.onActivity(a -> {
+                Ui ui = new Ui(a);
+                YouTube search = new YouTube() {
+                    @Override List<Video> search(String q) { return List.of(video); }
+                };
+                a.discover.close();
+                a.discover = new DiscoverPage(a, ui, search, (app, work, options, progress) -> {
+                    transfers.incrementAndGet();
+                    try (InputStream in = instr.getContext().getAssets().open("audio/pulse.m4a")) {
+                        Files.copy(in, new File(work, name).toPath());
+                    }
+                });
+                LinearLayout root = ui.col();
+                a.discover.build(root, "");
+                showDiscover(a, root);
+                a.discover.search("again");
+            });
+            find(By.desc("Download " + video.title())).click();
+            find(By.desc("Saved " + video.title()));
+            assertEquals(1, ctx.getContentResolver().delete(media, where, file));
+
+            find(By.desc("Download " + video.title()));
+            find(By.text(video.title())).click();
+            // The fixture is short, so playback may already have finished.
+            find(By.desc(Pattern.compile("(Play|Pause) preview " + video.title())));
+            find(By.desc("Download " + video.title())).click();
+            find(By.desc("Saved " + video.title()));
+            assertEquals("The preview and the second save should share one new transfer", 2, transfers.get());
+            try (Cursor c = ctx.getContentResolver().query(media, new String[]{"_id"}, where, file, null)) {
+                assertEquals(1, c.getCount());
+            }
+        } finally {
+            restoreDownloads(previous);
+            ctx.getContentResolver().delete(media, where, file);
+        }
+    }
     private static void showDiscover(MainActivity activity, LinearLayout container) {
         // The test page replaces MainActivity's root, including its system-bar inset handler.
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(container, (view, insets) -> {

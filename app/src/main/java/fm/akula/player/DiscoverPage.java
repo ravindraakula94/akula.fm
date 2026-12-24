@@ -122,5 +122,6 @@ final class DiscoverPage {
                 || s.matches("(?s)([a-z0-9-]+\\.)*(youtube\\.com|youtu\\.be|youtube-nocookie\\.com)([/?#].*)?");
     }
     void stopPreview() { preview.stop(); }
+    void library(Library.Scan scan) { downloads.library(scan); }
     void close() { closed = true; cancel(); stopPreview(); downloads.close(); results.close(); network.shutdownNow(); }
 }

@@ -176,6 +176,9 @@ the total or estimated total. With no total it spins, except when play is
 already spinning in the same tile; then the ring stays empty. Only a successful
 publication changes it to a checkmark. **Recent downloads** shows unfinished
 requests and the last 20 outcomes, including errors and retry actions.
+After each library scan, the app forgets saves whose file is gone, whether it
+was deleted here or in another app. The arrow returns, and a preview or save
+fetches the song again instead of opening the missing file.
 The app sends that video's
 watch URL directly to the embedded downloader and saves its best accessible
 audio in `Music/akula.fm`, with the video's sharpest thumbnail inside the file
