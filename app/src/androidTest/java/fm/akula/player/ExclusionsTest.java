@@ -264,6 +264,8 @@ public class ExclusionsTest {
                 device.waitForIdle();
                 assertTrue("Subfolder unchecked while its folder is checked", device.hasObject(By.text(subChoice).checked(true)));
                 find(By.text("Save")).click();
+                // The card hides the songs as well, so wait until Library is back.
+                find(By.desc("Folders"));
                 await("Songs in the excluded folder still appear in Library", () -> !device.hasObject(row) && !device.hasObject(subRow));
                 assertEquals(Collections.singletonList("primary:" + folder), new Exclusions(ctx).folders());
                 find(By.desc("Folders")).click();

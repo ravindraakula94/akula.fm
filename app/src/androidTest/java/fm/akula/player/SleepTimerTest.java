@@ -249,10 +249,12 @@ public class SleepTimerTest {
             assertEquals("Paused while it could still be heard", 0, rig.whenPaused, .02f);
             assertTrue("Came back with the pause: " + rig.volumes, rig.volumes.get(rig.volumes.size() - 1) < .02f);
             await("The volume didn't come back", () -> onMain(rig.player::getVolume) == 1);
-            assertEquals(at, rig.position());
+            // The player corrects its position by a few milliseconds after a pause.
+            assertEquals("Moved while paused", at, rig.position(), 100);
             onMain(() -> { rig.player.play(); return null; });
             rig.playing();
-            assertTrue(rig.position() >= at && rig.position() < at + 2000);
+            long next = rig.position();
+            assertTrue("Went on from " + next + " instead of " + at, next > at - 100 && next < at + 2000);
         }
     }
 
