@@ -169,13 +169,15 @@ final class TrackDetailsDialog {
     /** The song as it looks now, with a choice that's still being saved. */
     Track shown() { return preview != null ? preview : state.shown(); }
     String words() { return saved == null || saved.text().body().trim().isEmpty() ? "" : saved.text().body(); }
+    /** "No lyrics" was chosen for this song. */
+    boolean silent() { return saved != null && words().isEmpty(); }
     String saving() { return saving; }
     boolean busy() { return !saving.isEmpty() || rewritten != null || covers != null && covers.busy(); }
     boolean lookingUp() {
         return preview == null && (retry > 0 || !state.hasOverride() && !state.manualSkip() && (report == null || report.match() != null));
     }
     boolean lookingForLyrics() {
-        return state.hasOverride() && words().isEmpty() && (retryLyrics || lyricsReport == null || lyricsReport.text() != null);
+        return state.hasOverride() && words().isEmpty() && !silent() && (retryLyrics || lyricsReport == null || lyricsReport.text() != null);
     }
 
     /** The library has applied the saved choices, or has read the files again. */
@@ -277,7 +279,7 @@ final class TrackDetailsDialog {
             sheet.lyrics(words(), source.isEmpty() ? "" : "Lyrics from " + source.replace("Embedded lyrics", "the file"));
         } else if (loaded) {
             sheet.noLyrics(!state.hasOverride() ? "Lyrics appear here once the song is recognised."
-                    : lookingForLyrics() ? "Looking for lyrics..." : "No lyrics found.");
+                    : silent() ? "No lyrics." : lookingForLyrics() ? "Looking for lyrics..." : "No lyrics found.");
         }
         steps.setEnabled(undo != null || editing && !direct);
         boolean asks = Library.credit(song.artist()).isEmpty() || preview == null && !state.hasOverride() && !state.manualSkip()

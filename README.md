@@ -267,6 +267,8 @@ finished.
 - Tap the lyrics that fit. Each choice shows its first two lines; tap **Done**
   to read all of them.
 - Or tap **Search** and search with your own title, artist and album.
+- If a song shouldn't show lyrics, tap **No lyrics** at the end of the list. It
+  stays that way until you pick other lyrics.
 - **•••** has **Look them up again**, which also undoes your choice, and the
   **Lookup log**.
 

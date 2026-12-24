@@ -175,10 +175,13 @@ final class AutoLibrary {
         return saved == null ? null : saved.text();
     }
 
+    /** Chosen by hand for a song that should show no lyrics. It's saved like any other choice. */
+    static final AutoLyrics.Text NO_LYRICS = new AutoLyrics.Text("", "");
+
     synchronized void saveManualLyrics(Track raw, Library.Source source, String recordingId, Track shown,
                                        AutoLyrics.Text text) throws IOException {
         if (raw == null || source == null || shown == null || recordingId == null || recordingId.isEmpty()
-                || text == null || text.body() == null || text.body().trim().isEmpty()) {
+                || text == null || text.body() == null || text.body().trim().isEmpty() && !text.equals(NO_LYRICS)) {
             throw new IOException("No valid lyrics to save.");
         }
         String key = hash(source.key()) + ":lyrics";

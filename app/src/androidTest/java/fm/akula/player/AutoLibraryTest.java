@@ -328,6 +328,62 @@ public class AutoLibraryTest {
         }
     }
 
+    @Test public void noLyricsStaysUntilOtherLyricsAreChosen() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences ledger = context.getSharedPreferences("auto_library_v1", Context.MODE_PRIVATE);
+        File lyricsDir = new File(context.getNoBackupFilesDir(), "song-lyrics-v1");
+        File lyricsReportsDir = new File(context.getNoBackupFilesDir(), "lyrics-reports-v1");
+        Set<String> ledgerBefore = new HashSet<>(ledger.getAll().keySet());
+        Set<String> lyricsBefore = listing(lyricsDir), reportsBefore = listing(lyricsReportsDir);
+        Track track = new Track(Uri.parse("content://auto.fixture/silence/" + System.nanoTime()), "Quiet Room", "Meadow", "Silicate", 207000);
+        String uri = track.uri().toString(), recordingId = "itunes:9002";
+        Library.Source source = new Library.Source("file:primary:Music/quiet-" + System.nanoTime() + ".mp3", 2048, 120, "1");
+        Library.Source withCover = new Library.Source(source.key(), 4096, 125, "2");
+        Library.Scan scan = new Library.Scan(Collections.singletonList(track), Collections.singletonMap(uri, track), "",
+                Collections.singletonMap(uri, new Library.Info(source, Collections.singletonList("Meadow"), "", false, recordingId, "rel:2")));
+        AutoLyrics.Text words = new AutoLyrics.Text("Words that a lookup finds", "LRCLIB");
+        AtomicInteger lookups = new AtomicInteger();
+        AutoLibrary library = null;
+        try {
+            for (int opening = 1; opening <= 2; opening++) {
+                CountDownLatch done = new CountDownLatch(1);
+                library = AutoLibrary.withAllDiagnostics(context, new TrackCredits(context), () -> {}, () -> {},
+                        w -> { if (w.isEmpty()) done.countDown(); }, (t, i) -> null, t -> {
+                            lookups.incrementAndGet();
+                            return new AutoLyrics.Report(words, AutoLyrics.STATUS_FOUND, "Found", Collections.emptyList(), Collections.emptyList());
+                        });
+                library.submit(scan, scan);
+                assertTrue(done.await(10, TimeUnit.SECONDS));
+                assertEquals("A lookup must not bring lyrics back", 1, lookups.get());
+                if (opening == 2) break;
+                AutoLibrary first = library;
+                assertThrows(IOException.class, () -> first.saveManualLyrics(track, source, recordingId, track, new AutoLyrics.Text(" ", "LRCLIB")));
+                library.saveManualLyrics(track, source, recordingId, track, AutoLibrary.NO_LYRICS);
+                assertEquals("", library.lyrics(track, recordingId).body());
+                library.close();
+                // The app opens again, and new rules make it look everything up once more.
+                for (String key : new ArrayList<>(ledger.getAll().keySet())) if (!ledgerBefore.contains(key)) ledger.edit().remove(key).commit();
+            }
+            AutoLibrary.SavedLyrics kept = new AutoLibrary.SavedLyrics(AutoLibrary.NO_LYRICS, true);
+            assertEquals(kept, library.savedLyrics(track, source, recordingId, track));
+            AutoLibrary.restamp(context, track, source, withCover, recordingId, track);
+            assertEquals("A new cover in the file loses the choice", kept, library.savedLyrics(track, withCover, recordingId, track));
+            library.saveManualLyrics(track, withCover, recordingId, track, words);
+            assertEquals(words, library.savedLyrics(track, withCover, recordingId, track).text());
+
+            library.saveManualLyrics(track, source, recordingId, track, AutoLibrary.NO_LYRICS);
+            library.retryLyrics(track, source, recordingId, track);
+            AutoLibrary.SavedLyrics found = new AutoLibrary.SavedLyrics(words, false);
+            for (int i = 0; i < 200 && !found.equals(library.savedLyrics(track, source, recordingId, track)); i++) Thread.sleep(50);
+            assertEquals("Looking again must clear the choice", found, library.savedLyrics(track, source, recordingId, track));
+        } finally {
+            if (library != null) library.close();
+            forgetNew(ledger, ledgerBefore);
+            for (String name : listing(lyricsDir)) if (!lyricsBefore.contains(name)) new File(lyricsDir, name).delete();
+            for (String name : listing(lyricsReportsDir)) if (!reportsBefore.contains(name)) new File(lyricsReportsDir, name).delete();
+        }
+    }
+
     private static Set<String> listing(File dir) {
         String[] names = dir.list();
         return names == null ? new HashSet<>() : new HashSet<>(Arrays.asList(names));

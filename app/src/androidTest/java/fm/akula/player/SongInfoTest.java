@@ -55,6 +55,7 @@ public class SongInfoTest {
     private static final String TITLE = "Slow Satellites", ARTIST = "The Quiet Orbit", ALBUM = "Satellite Summer",
             FIRST = "Slow satellites, blinking one by one\nLeave a little light on when you go\n\nI was only waiting for the sun",
             SECOND = "Slow satellites, counting down to none\nLeave a little noise on when you go\n\nI was only listening for the hum";
+    private static final Pattern LYRICS_TAB = Pattern.compile("Lyrics, tab.*");
     private final Instrumentation instr = InstrumentationRegistry.getInstrumentation();
     private final Context ctx = instr.getTargetContext();
     private final ContentResolver resolver = ctx.getContentResolver();
@@ -204,38 +205,103 @@ public class SongInfoTest {
         }
     }
 
+    @Test public void noLyricsStaysAfterReopeningUntilOthersAreChosen() throws Exception {
+        recognise();
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            open(TITLE);
+            find(By.text("Edit")).click();
+            chooseLyrics("No lyrics");
+            List<UiObject2> rows = device.findObjects(By.clazz("android.widget.RadioButton"));
+            assertEquals("It comes last", "No lyrics", rows.get(rows.size() - 1).getContentDescription());
+            assertEquals(1, device.findObjects(By.clazz("android.widget.RadioButton").checked(true)).size());
+            find(By.text("Done")).click();
+            find(By.text("No lyrics."));
+            assertFalse(device.hasObject(By.text(FIRST)));
+        }
+        // Opening the app again also scans the files and starts the lookups again.
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            open(TITLE);
+            find(By.text("No lyrics."));
+            find(By.text("Edit")).click();
+            find(By.desc(LYRICS_TAB)).click();
+            assertTrue(find(By.clazz("android.widget.RadioButton").desc("No lyrics")).isChecked());
+            chooseLyrics("[^,]+, Slow satellites, counting.*");
+            find(By.text("Done")).click();
+            find(By.text(SECOND));
+        }
+    }
+
+    @Test public void noLyricsLeavesNowPlayingAtOnce() throws Exception {
+        recognise();
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            playing(app, TITLE, () -> {
+                find(By.text("Lyrics")).click();
+                find(By.text(FIRST));
+                find(By.desc("Edit info")).click();
+                find(By.text("EDIT INFO"));
+                chooseLyrics("No lyrics");
+                doneInPlayer();
+                assertTrue("The lyrics are still open", device.wait(Until.gone(By.text(FIRST)), 5000));
+                assertFalse("There's nothing to switch to", device.hasObject(By.text("Lyrics")));
+
+                find(By.desc("Edit info")).click();
+                find(By.text("EDIT INFO"));
+                chooseLyrics("[^,]+, Slow satellites, blinking.*");
+                doneInPlayer();
+                find(By.text("Lyrics")).click();
+                find(By.text(FIRST));
+            });
+        }
+    }
+    private void chooseLyrics(String spoken) {
+        BySelector choice = By.clazz("android.widget.RadioButton").desc(Pattern.compile(spoken));
+        find(By.desc(LYRICS_TAB)).click();
+        find(choice).click();
+        find(choice.checked(true));
+    }
+    private void doneInPlayer() {
+        find(By.text("Done")).click();
+        assertTrue("Done didn't close Info", device.wait(Until.gone(By.text("EDIT INFO")), 5000));
+        find(By.desc("Close now playing"));
+    }
+
     @Test public void pencilInNowPlayingEditsWithoutTouchingPlayback() throws Exception {
         lookUp(List.of(match));
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
-            int[] repeat = {Player.REPEAT_MODE_OFF};
-            find(By.text(file)).click();
-            try {
-                await("The song didn't start", () -> onMain(app, a -> {
-                    MediaController player = controller(a);
-                    if (player == null || !player.isPlaying()) return false;
-                    repeat[0] = player.getRepeatMode();
-                    player.setRepeatMode(Player.REPEAT_MODE_ONE);
-                    return true;
-                }));
-                find(By.desc("Now playing")).click();
+            playing(app, file, () -> {
                 find(By.desc("Edit info")).click();
                 find(By.text("EDIT INFO"));
                 assertFalse("Now Playing opens Info to edit, not to read", device.hasObject(By.text("INFO")));
                 find(row(ARTIST + ".*")).click();
                 awaitHeader(app, TITLE, ARTIST, ALBUM);
-                find(By.text("Done")).click();
-                find(By.desc("Close now playing"));
-                assertTrue("Done didn't close Info", device.wait(Until.gone(By.text("EDIT INFO")), 5000));
+                doneInPlayer();
                 find(By.text(TITLE));
                 assertTrue("Playback stopped", onMain(app, a -> controller(a).getPlayWhenReady() && controller(a).getMediaItemCount() > 0));
-            } finally {
-                onMain(app, a -> {
-                    controller(a).setRepeatMode(repeat[0]);
-                    controller(a).stop();
-                    controller(a).clearMediaItems();
-                    return null;
-                });
-            }
+            });
+        }
+    }
+    private interface Steps { void run() throws Exception; }
+    /** Plays the song on repeat while {@code steps} run in Now Playing. */
+    private void playing(ActivityScenario<MainActivity> app, String title, Steps steps) throws Exception {
+        int[] repeat = {Player.REPEAT_MODE_OFF};
+        find(By.text(title)).click();
+        try {
+            await("The song didn't start", () -> onMain(app, a -> {
+                MediaController player = controller(a);
+                if (player == null || !player.isPlaying()) return false;
+                repeat[0] = player.getRepeatMode();
+                player.setRepeatMode(Player.REPEAT_MODE_ONE);
+                return true;
+            }));
+            find(By.desc("Now playing")).click();
+            steps.run();
+        } finally {
+            onMain(app, a -> {
+                controller(a).setRepeatMode(repeat[0]);
+                controller(a).stop();
+                controller(a).clearMediaItems();
+                return null;
+            });
         }
     }
 
