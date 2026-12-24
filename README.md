@@ -133,6 +133,24 @@ To check the file hash and the signature on a computer, follow step 3 of
   control it from the notification or the lock screen. It pauses when you
   unplug your headphones.
 
+### Set a sleep timer
+
+1. In **Now Playing**, tap the crescent at the top.
+2. Tap a time under the wave, or slide the moon to one in between. You'll see
+   how many songs will play, when the music stops and which song it ends with.
+3. Tap **Done**, use Android's Back, or just wait a few seconds to go back.
+
+Good to know:
+
+- The song that's playing when the time is up plays to its end, and gets
+  quieter in its last minute. If it would go on for more than five minutes, as
+  a long mix can, the music fades out and stops right on time instead.
+- The minutes left show beside the crescent and in the mini-player.
+- Pausing the music makes the timer wait. After 30 minutes it's forgotten.
+- With repeat off, **End** stands for the end of a queue that lasts less than
+  two hours.
+- To cancel it, tap the crescent and then **Off**. A timer runs only once.
+
 ### Song options
 
 <p align="center">

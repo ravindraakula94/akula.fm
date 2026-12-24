@@ -46,6 +46,7 @@ public final class PlaybackService extends MediaSessionService {
                 .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent activity = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
         session = new MediaSession.Builder(this, player).setSessionActivity(activity).build();
+        SleepTimer.LIVE.attach(player);
         PlaybackFiles.LIVE.current(null);
     }
 
@@ -55,6 +56,7 @@ public final class PlaybackService extends MediaSessionService {
 
     @Override public void onDestroy() {
         if (session != null) {
+            SleepTimer.LIVE.detach();
             session.getPlayer().release();
             session.release();
             session = null;

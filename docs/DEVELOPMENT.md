@@ -93,6 +93,21 @@ Library shows the listed songs first and fills in the tags when the scan
 finishes. **Song details** waits for that, because corrections are matched to a
 file's own tags. Clearing the app's cache only means reading the files once more.
 
+### Sleep timer
+
+[SleepTimer](../app/src/main/java/fm/akula/player/SleepTimer.java) belongs to
+the service's player and is never saved. It follows the queue in playing order
+to find the song that's playing when the chosen time is up. The player knows a
+song's length only after opening it, so every queued item carries the library's.
+If that song ends within five minutes, the player stops on its last sample
+(`setPauseAtEndOfMediaItems`) and the last minute goes down to 40% volume. If it
+would take longer, or its length is unknown, the timer fades to silence and
+pauses right on time. A skip, a seek or another change to the queue works this
+out again from the time left. A song that ends by itself never does. While
+music plays, one delayed call waits for the last minute, which then changes the
+player's own volume four times a second. While the music is paused the timer
+waits, and after 30 minutes it's forgotten.
+
 ### Covers
 
 Songs saved from Discover carry the video's thumbnail inside the audio file,

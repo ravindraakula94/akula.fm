@@ -1,6 +1,5 @@
 package fm.akula.player;
 
-import android.app.Dialog;
 import android.content.ComponentName;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -24,6 +23,7 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.ComponentDialog;
 import androidx.core.graphics.Insets;
 import androidx.core.view.AccessibilityDelegateCompat;
 import androidx.core.view.ViewCompat;
@@ -51,14 +51,17 @@ final class PlayerBar implements Player.Listener {
     private final MainActivity ctx;
     private final Ui ui;
     private final LinearLayout summary;
-    private final TextView line, sub;
+    private final TextView line, sub, miniSleep;
+    private final Moon miniMoon;
     private final ImageButton miniPlay;
     private final ImageView miniArt;
     final Artwork artwork;
     private final Handler timer = new Handler(Looper.getMainLooper());
+    private final Runnable minute = this::showSleep;
     private MediaController controller;
     private ListenableFuture<MediaController> pending;
-    private Dialog dialog;
+    private ComponentDialog dialog;
+    private SleepPanel sleep;
     private TextView title, artist, time, length;
     private ImageView largeArt;
     private CoverPanel cover;
@@ -91,8 +94,20 @@ final class PlayerBar implements Player.Listener {
         sub = ui.text(connectionStatus, 13, Ui.SOFT);
         ui.singleLine(line);
         ui.singleLine(sub);
+        miniMoon = new Moon(ui.dp(14), Ui.MINT);
+        miniSleep = ui.text("", 13, Ui.MINT);
+        miniSleep.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        miniSleep.setFontFeatureSettings("tnum");
+        miniSleep.setCompoundDrawablesRelativeWithIntrinsicBounds(miniMoon, null, null, null);
+        miniSleep.setCompoundDrawablePadding(ui.dp(2));
+        miniSleep.setPaddingRelative(ui.dp(8), 0, 0, 0);
+        miniSleep.setVisibility(View.GONE);
+        LinearLayout second = ui.row();
+        ui.grow(second, sub);
+        second.addView(miniSleep);
+        second.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> { if (r - l != oldR - oldL) v.post(minute); });
         names.addView(line);
-        names.addView(sub);
+        names.addView(second);
         names.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         ui.grow(summary, names);
         summary.setContentDescription("Now playing");
@@ -101,6 +116,8 @@ final class PlayerBar implements Player.Listener {
             @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
                 info.setClassName(Button.class.getName());
+                if (SleepTimer.LIVE.on()) info.setStateDescription(ViewCompat.getStateDescription(host) + ", sleep timer, "
+                        + SleepPanel.spell(SleepTimer.LIVE.minutes()) + " left");
             }
         });
         summary.setOnClickListener(v -> open());
@@ -134,6 +151,7 @@ final class PlayerBar implements Player.Listener {
     }
     void connect() {
         connectionStatus = "Connecting player...";
+        SleepTimer.LIVE.watch(minute);
         SessionToken token = new SessionToken(ctx, new ComponentName(ctx, PlaybackService.class));
         ListenableFuture<MediaController> request = new MediaController.Builder(ctx, token)
                 .setListener(new MediaController.Listener() {
@@ -162,6 +180,8 @@ final class PlayerBar implements Player.Listener {
     }
     void disconnect() {
         if (dialog != null) dialog.dismiss();
+        SleepTimer.LIVE.watch(() -> {});
+        timer.removeCallbacks(minute);
         summary.setEnabled(false);
         miniPlay.setEnabled(false);
         if (controller != null) controller.removeListener(this);
@@ -208,7 +228,10 @@ final class PlayerBar implements Player.Listener {
     @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
         if (playWhenReady) ctx.stopPreview();
     }
-    @Override public void onEvents(Player player, Player.Events events) { update(); }
+    @Override public void onEvents(Player player, Player.Events events) {
+        // The sleep timer moves the volume four times a second in its last minute. Nothing here shows that.
+        if (events.size() > 1 || !events.contains(Player.EVENT_VOLUME_CHANGED)) update();
+    }
     @Override public void onPlayerError(PlaybackException e) {
         message("Can't play this file: " + e.getErrorCodeName());
     }
@@ -246,6 +269,7 @@ final class PlayerBar implements Player.Listener {
         artwork.select(resolved != null ? resolved.uri().toString() : has ? current.mediaId : "");
         Glyph.Mark playMark = playText.equals("Pause") ? Glyph.Mark.PAUSE : Glyph.Mark.PLAY;
         ui.iconState(miniPlay, playMark, playText, Ui.INK, has);
+        showSleep();
         if (dialog == null) return;
         refreshLyrics();
         if (!has) { dialog.dismiss(); return; }
@@ -272,6 +296,26 @@ final class PlayerBar implements Player.Listener {
                 mode == Player.REPEAT_MODE_OFF ? Ui.SOFT : Ui.MINT, true);
         repeat.setSelected(mode != Player.REPEAT_MODE_OFF);
         tick.run();
+    }
+    /** Shows the sleep timer's minutes. While music plays, one call at the phone's next full minute keeps them right. */
+    private void showSleep() {
+        timer.removeCallbacks(minute);
+        boolean on = controller != null && SleepTimer.LIVE.on();
+        if (on) {
+            Ui.updateText(miniSleep, SleepPanel.brief(SleepTimer.LIVE.minutes()));
+            miniMoon.set(true, SleepTimer.LIVE.spent());
+        }
+        float room = ((View) miniSleep.getParent()).getWidth(), width = miniSleep.getCompoundPaddingStart()
+                + miniSleep.getPaint().measureText(miniSleep.getText().toString());
+        // In a narrow mini-player the artist matters more.
+        miniSleep.setVisibility(on && (room == 0 || width <= room / 2) ? View.VISIBLE : View.GONE);
+        if (sleep != null) sleep.refresh();
+        if (on && !SleepTimer.LIVE.waiting())
+            timer.postDelayed(minute, SleepTimer.MINUTE - System.currentTimeMillis() % SleepTimer.MINUTE);
+    }
+    private String titleOf(MediaItem item) {
+        Track track = ctx.trackFor(item.mediaId);
+        return track != null ? track.title() : label(null, item.mediaMetadata.title, "Untitled");
     }
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -302,7 +346,7 @@ final class PlayerBar implements Player.Listener {
         int width = Math.max(1, Math.min(ui.dp(compact ? 660 : 500), safeWidth - ui.dp(16)));
         int padding = compact || width < ui.dp(320) ? 12 : 20;
         int inside = Math.max(1, width - 2 * ui.dp(padding));
-        dialog = new Dialog(ctx);
+        dialog = new ComponentDialog(ctx);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setTitle("Now playing");
         LinearLayout sheet = ui.col();
@@ -316,13 +360,14 @@ final class PlayerBar implements Player.Listener {
         TextView heading = ui.eyebrow("NOW PLAYING");
         heading.setAccessibilityHeading(true);
         ui.grow(header, heading);
+        sleep = new SleepPanel(ui, dialog, heading, this::titleOf);
+        Ui.readAfter(sleep.crescent, heading);
         details = ui.icon(Glyph.Mark.MORE, "Song details", 20, Ui.SOFT, Color.TRANSPARENT, this::openDetails);
         details.setVisibility(View.GONE);
         details.setEnabled(false);
-        Ui.readAfter(details, heading);
-        header.addView(details, ui.dp(48), ui.dp(48));
+        Ui.readAfter(details, sleep.crescent);
         ImageButton close = ui.icon(Glyph.Mark.DOWN, "Close now playing", 23, Ui.INK, Color.TRANSPARENT, dialog::dismiss);
-        header.addView(close, ui.dp(48), ui.dp(48)); sheet.addView(header);
+        header.addView(sleep.icons(details, close)); sheet.addView(header);
         NestedScrollView scroll = new NestedScrollView(ctx);
         LinearLayout body = ui.col();
         ui.pad(body, padding, compact ? 6 : 12);
@@ -332,13 +377,15 @@ final class PlayerBar implements Player.Listener {
         largeArt = ui.cover(18);
         LinearLayout.LayoutParams coverSizeParams = new LinearLayout.LayoutParams(coverWidth, coverWidth);
         largeArt.setElevation(ui.dp(3));
+        sleep.cover(largeArt);
         boolean wide = beside && !ui.largeType() && inside >= ui.dp(460);
         int modeWidth = Math.min(inside, ui.dp(wide ? 184 : ui.largeType() ? 320 : 220));
+        sleep.room(inside - (wide ? modeWidth : 0));
         cover = new CoverPanel(ui, largeArt, modeWidth, this::refreshLyrics);
         Ui.readAfter(cover.artMode, close);
         LinearLayout.LayoutParams modesSize = new LinearLayout.LayoutParams(modeWidth, Ui.WRAP);
         if (wide) {
-            header.addView(cover.modes, header.indexOfChild(details), modesSize);
+            header.addView(cover.modes, 1, modesSize);
         } else {
             modesSize.gravity = Gravity.CENTER_HORIZONTAL;
             modesSize.bottomMargin = ui.dp(8);
@@ -354,6 +401,7 @@ final class PlayerBar implements Player.Listener {
         artist = ui.text("", 17, Ui.MINT);
         credits.addView(title);
         credits.addView(artist);
+        View words = sleep.words(credits);
         if (beside) {
             LinearLayout lead = ui.row();
             coverSizeParams.setMarginEnd(ui.dp(16));
@@ -365,14 +413,14 @@ final class PlayerBar implements Player.Listener {
                 readerSize.bottomMargin = ui.dp(8);
                 body.addView(cover.reader, readerSize);
             }
-            ui.grow(lead, credits);
+            ui.grow(lead, words);
             body.addView(lead);
         } else {
             coverSizeParams.gravity = Gravity.CENTER_HORIZONTAL;
             body.addView(largeArt, coverSizeParams);
             body.addView(cover.reader, readerSize);
             ui.gap(body, ui.largeType() || compact ? 8 : 16);
-            body.addView(credits);
+            body.addView(words);
         }
         showArt(artwork.current());
         time = ui.text("", 13, Ui.SOFT);
@@ -407,10 +455,17 @@ final class PlayerBar implements Player.Listener {
         });
         ui.gap(body, compact ? 0 : 6);
         seek.setPadding(ui.dp(12), 0, ui.dp(12), 0);
-        body.addView(seek, Ui.MATCH, ui.dp(48));
+        LinearLayout bar = ui.col();
+        ui.pad(bar, padding, 0);
+        bar.addView(seek, Ui.MATCH, ui.dp(48));
         LinearLayout times = ui.row();
-        ui.grow(times, time); ui.grow(times, length); body.addView(times);
-        ui.gap(body, compact ? 4 : 10);
+        ui.grow(times, time); ui.grow(times, length); bar.addView(times);
+        ui.gap(bar, compact ? 4 : 10);
+        // The sleep timer's wave reaches the sheet's edges and the top of the play button, and its moon glows past them.
+        LinearLayout.LayoutParams full = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+        full.setMarginStart(-ui.dp(padding)); full.setMarginEnd(-ui.dp(padding));
+        body.setClipToPadding(false); body.setClipChildren(false);
+        body.addView(sleep.wave(bar, time, ui.dp(padding)), full);
         addTransport(body, inside, compact);
         ui.gap(body, compact ? 4 : 12);
         scroll.addView(body); sheet.addView(scroll); dialog.setContentView(sheet);
@@ -422,7 +477,8 @@ final class PlayerBar implements Player.Listener {
         window.setDimAmount(.65f);
         dialog.setOnDismissListener(d -> {
             timer.removeCallbacks(tick);
-            dialog = null; largeArt = null; cover = null; dragging = false;
+            sleep.close();
+            dialog = null; sleep = null; largeArt = null; cover = null; dragging = false;
             title = artist = time = length = null;
             toggle = shuffle = repeat = previous = next = details = null;
             seek = null;

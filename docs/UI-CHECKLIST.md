@@ -85,6 +85,17 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `PLAY-08` Report player connection or file playback failures instead of leaving an unresponsive control without explanation.
 - [ ] `PLAY-09` Use **Song details** in the expanded sheet header to inspect or edit artist, album, lyrics, or cover art for the currently playing library song without closing Now Playing or stopping playback.
 
+## Sleep timer
+
+- [ ] `SLEEP-01` Tap the crescent in the Now Playing header to turn the seek bar into a wave with times under it, from **Off** to **2 h**. The sheet doesn't move, the cover turns to moonlight, and nothing is set by opening it.
+- [ ] `SLEEP-02` Tap near a time to pick it, or slide the moon to every 5 minutes up to an hour and every 10 beyond. The timer starts when the finger lifts. A tap just above the play button picks a time and doesn't pause.
+- [ ] `SLEEP-03` Show how many songs will play, when the music stops and the song it ends with. With **Repeat one**, count plays. While paused, show minutes of music instead of a clock time.
+- [ ] `SLEEP-04` Stop at the end of the song that's playing when the time is up, with its last minute going down to 40% volume. If it would end more than five minutes later, or its length is unknown, fade to silence and stop right on time. The next play is at full volume and goes on from there.
+- [ ] `SLEEP-05` With repeat off, end the scale where the queue does with **End**, leaving out the times that would play to the end of its last song. **End** stays the end of the queue after seeking or skipping back. If repeat is turned on, the music still stops with the same song.
+- [ ] `SLEEP-06` Return to Now Playing with **Done**, Android Back or by itself about 3 seconds after the finger lifts. It never leaves by itself while TalkBack is exploring by touch.
+- [ ] `SLEEP-07` Count down in whole minutes beside the crescent, which wanes, and in the mini-player. Leave the minutes out where there's no room.
+- [ ] `SLEEP-08` Wait while the music is paused, and forget the timer after 30 minutes. After a skip, a seek or a change to the queue, work out the stop again from the time left; in the last minute, allow the new song or five more minutes.
+
 ## Artwork and inline lyrics on the player card
 
 - [ ] `CARD-01` Display embedded album art from a local audio file in the mini-player and expanded sheet.
