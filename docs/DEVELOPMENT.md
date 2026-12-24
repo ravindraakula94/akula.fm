@@ -130,6 +130,14 @@ details and lyrics; a song in the play queue moves on a later launch. Until a
 cover has moved, uninstalling the app loses it; downloading the song again
 restores it.
 
+A playlist's stack shows the covers of its newest songs, looking through at
+most 12 for ones that have a cover. "Newest" follows the playlist's order, so
+moving a song can change the stack. Covers are read only for playlists on
+screen. Opening an audio file for its cover takes far longer than showing it,
+so [StackCovers](../app/src/main/java/fm/akula/player/StackCovers.java) keeps a
+small copy of each in the app's private cache with the file's version. Clearing
+the app's cache only means reading the covers once more.
+
 ### Removing, deleting and excluding songs
 
 **Remove from library** hides one recording and leaves its file alone;

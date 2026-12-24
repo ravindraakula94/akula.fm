@@ -81,7 +81,8 @@ To check the file hash and the signature on a computer, follow step 3 of
    allow access when Android asks.
 2. Your music appears under **Songs**. Tap a song to play it.
 3. Tap the mini-player at the bottom to open **Now Playing**.
-4. To start a playlist, tap **•••** next to a song and choose **+ New playlist**.
+4. To start a playlist, tap **•••** next to a song, choose **Add to playlist** and
+   tap **New playlist**.
 5. To find new music, open **Discover**, search for a song, artist or album,
    tap a result to listen, then tap its download arrow to save it.
 
@@ -154,15 +155,14 @@ Good to know:
 ### Song options
 
 <p align="center">
-  <img src="docs/screenshots/song-menu.png" width="260" alt="A song's options: add to a playlist, new playlist, info, remove from library and delete from device">
+  <img src="docs/screenshots/song-menu.png" width="260" alt="A song's options: add to playlist, info, remove from library and delete from device">
 </p>
 
 Tap **•••** (**More options**) next to any song in **Library** to see its options:
 
 | Option | What it does |
 | --- | --- |
-| **Add to** *playlist name* | Adds the song to that playlist. |
-| **+ New playlist** | Makes a new playlist that starts with this song. |
+| **Add to playlist** | Adds the song to your playlists or a new one, or takes it out again. |
 | **Info** | Shows the song's cover, details and complete lyrics, and lets you change them. |
 | **Remove from library** | Hides the song. The file stays on your device. |
 | **Delete from device** | Permanently deletes the audio file. |
@@ -175,8 +175,12 @@ Tap **•••** (**More options**) next to any song in **Library** to see its 
 
 1. Open the **Playlists** tab and tap **New playlist**. Type a name and tap **Create**.
 2. To add a song, go to **Library**, tap **•••** next to the song and choose
-   **Add to** and the playlist's name.
+   **Add to playlist**. Tap a playlist in the list, or tap **New playlist** to
+   name one that starts with this song. A tick shows which playlists already
+   have the song. Tap one of those to take it out.
 3. Tap a playlist to open it. Tap a song to play the playlist from that song.
+
+Each playlist shows a small stack of covers from its newest songs.
 
 You can also:
 

@@ -470,15 +470,9 @@ public final class MainActivity extends ComponentActivity {
     }
     void deleteTrack(Track track) {
         ui.confirm("SONG", "Delete from device?", track.title() + " will be permanently deleted from this device.", "Delete", () -> {
-            Deletion request = new Deletion(track.uri(), track.title(), aliases(track.uri()));
+            Deletion request = new Deletion(track.uri(), track.title(), Library.addresses(byUri, track.uri()));
             disk.execute(() -> deleteFile(request, true));
         });
-    }
-    private ArrayList<String> aliases(Uri uri) {
-        ArrayList<String> uris = new ArrayList<>(List.of(uri.toString()));
-        for (Map.Entry<String, Track> entry : byUri.entrySet())
-            if (entry.getValue().uri().equals(uri) && !uris.contains(entry.getKey())) uris.add(entry.getKey());
-        return uris;
     }
     /** Runs on {@code disk}. {@code ask} allows one system prompt for media the app didn't save itself. */
     private void deleteFile(Deletion request, boolean ask) {
@@ -673,7 +667,7 @@ public final class MainActivity extends ComponentActivity {
             tracks = result.tracks();
             byUri = result.byUri();
             warning = result.warning();
-            playlists.library(byUri);
+            playlists.library(result);
             discover.library(raw);
             library.update(result, !complete);
             player.refreshMetadata();

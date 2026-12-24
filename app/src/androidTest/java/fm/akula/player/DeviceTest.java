@@ -9,6 +9,10 @@ import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Rect;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -26,6 +30,10 @@ import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.inputmethod.EditorInfo;
+import android.view.inspector.WindowInspector;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -33,18 +41,21 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import androidx.core.view.ViewCompat;
 import androidx.media3.common.MediaItem;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.BySelector;
+import androidx.test.uiautomator.Direction;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import org.junit.Test;
 import org.junit.Assume;
 import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -57,7 +68,10 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -70,6 +84,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 public class DeviceTest {
     private final Instrumentation instr = InstrumentationRegistry.getInstrumentation();
@@ -260,9 +275,12 @@ public class DeviceTest {
             assertFalse(device.hasObject(By.desc("Refresh")));
             download = publishWave(title);
             find(By.desc("More options for " + title)).click();
-            find(By.text("+ New playlist")).click();
+            find(By.text("Add to playlist")).click();
+            find(By.text("New playlist")).click();
             find(By.clazz("android.widget.EditText")).setText(name);
             find(By.text("Create")).click();
+            // The picker shows the song landing in the new playlist, then closes itself.
+            assertTrue(device.wait(Until.gone(By.text("ADD TO PLAYLIST")), 10_000));
             find(By.text("Playlists")).click();
             find(By.text(name)).click();
             find(By.text(title)).click();
@@ -308,6 +326,314 @@ public class DeviceTest {
     }
     private boolean playing(MediaController c) {
         return c.getPlaybackState() != null && c.getPlaybackState().getState() == PlaybackState.STATE_PLAYING;
+    }
+    @Test public void songMenuHasOneAddToPlaylistRowAndLeavingItsPickerChangesNothing() throws Exception {
+        withSong((title, track, db) -> {
+            db.add(db.create(title + " b"), track);
+            db.create(title + " C");
+            db.create(title + " A");
+            List<Playlists.Entry> before = db.all();
+            find(By.desc("More options for " + title)).click();
+            find(By.text("Delete from device"));
+            assertEquals(1, device.findObjects(By.textContains("Add to")).size());
+            assertFalse("The song menu still lists playlists", device.hasObject(By.textStartsWith(title + " ")));
+            assertFalse(device.hasObject(By.textContains("New playlist")));
+            find(By.text("Add to playlist")).click();
+            find(By.text(title + " C"));
+            assertEquals(List.of(title + " A", title + " b", title + " C"), device.findObjects(By.textStartsWith(title + " "))
+                    .stream().map(UiObject2::getText).collect(Collectors.toList()));
+            find(By.desc("Close")).click();
+            assertTrue(device.wait(Until.gone(By.text("ADD TO PLAYLIST")), 5000));
+            openPicker(title);
+            Rect heading = find(By.text("ADD TO PLAYLIST")).getVisibleBounds();
+            device.click(heading.left, heading.top - 2 * heading.height() - 40);
+            assertTrue("A tap outside didn't close the picker", device.wait(Until.gone(By.text("ADD TO PLAYLIST")), 5000));
+            openPicker(title);
+            device.pressBack();
+            assertTrue(device.wait(Until.gone(By.text("ADD TO PLAYLIST")), 5000));
+            assertEquals(before, db.all());
+        });
+    }
+    @Test public void pickerTicksAPlaylistThatHasTheSongAndTakesItOutAgain() throws Exception {
+        withSong((title, track, db) -> {
+            long list = db.create(title + " mix");
+            db.add(list, "content://gone/1");
+            db.add(list, track);
+            openPicker(title);
+            find(By.text("2 tracks \u00b7 has this song"));
+            assertRow(title + " mix, 2 tracks", "Has this song", "Take out");
+            find(By.text(title + " mix")).click();
+            find(By.text("1 track"));
+            assertRow(title + " mix, 1 track", "Not in this playlist", "Add");
+            assertEquals(List.of("content://gone/1"), db.songs(list));
+            assertTrue("The picker closed", device.hasObject(By.text("ADD TO PLAYLIST")));
+        });
+    }
+    @Test public void pickerAddsOnceToTheChosenPlaylistInAListTooLongToFit() throws Exception {
+        withSong((title, track, db) -> {
+            for (int i = 0; i < 200; i++) db.create(title + String.format(Locale.ROOT, " %03d", i));
+            openPicker(title);
+            int built = onMain(() -> WindowInspector.getGlobalWindowViews().stream().mapToInt(root -> countShown(root,
+                    v -> v instanceof TextView label && label.getText().toString().startsWith(title + " "))).sum());
+            assertTrue("Opening the picker built " + built + " of 200 rows", built > 0 && built < 50);
+            String choice = title + " 037";
+            assertNotNull("Couldn't scroll to " + choice,
+                    find(By.scrollable(true)).scrollUntil(Direction.DOWN, Until.findObject(By.text(choice))));
+            assertTrue("New playlist scrolled away", device.hasObject(By.text("New playlist")));
+            runForMessage(() -> {
+                instr.runOnMainSync(() -> {
+                    View row = described(choice + ", 0 tracks");
+                    row.performClick();
+                    row.performClick();
+                });
+                find(By.text("1 track \u00b7 has this song"));
+            }, "Added to " + choice);
+            assertTrue(device.wait(Until.gone(By.text("ADD TO PLAYLIST")), 5000));
+            assertEquals(List.of(choice), playlistsWith(track, db));
+        });
+    }
+    @Test public void pickerShowsAnErrorWhenTheSongCannotBeSaved() throws Exception {
+        withSong((title, track, db) -> {
+            long list = db.create(title + " mix");
+            openPicker(title);
+            UiObject2 row = find(By.text(title + " mix"));
+            db.delete(list);
+            runForMessage(row::click, "Couldn't update " + title + " mix.");
+            assertRow(title + " mix, 0 tracks", "Not in this playlist", "Add");
+        });
+    }
+    @Test public void pickerNamesANewPlaylistThatStartsWithTheSong() throws Exception {
+        withSong((title, track, db) -> {
+            for (int i = 0; i < 30; i++) db.create(title + String.format(Locale.ROOT, " %02d", i));
+            openPicker(title);
+            find(By.text("New playlist")).click();
+            assertFalse("A blank name can be created", find(By.text("Create")).isEnabled());
+            find(By.hint("Playlist name")).setText("   ");
+            assertFalse("A blank name can be created", find(By.text("Create")).isEnabled());
+            find(By.hint("Playlist name")).setText((title + " 07").toUpperCase(Locale.ROOT));
+            find(By.text("Create").enabled(true)).click();
+            await("No error for a name that's taken", () -> onMain(() ->
+                    "A playlist with that name already exists.".contentEquals(String.valueOf(nameField().getError()))));
+            assertEquals((title + " 07").toUpperCase(Locale.ROOT), onMain(() -> nameField().getText().toString()));
+            device.pressBack();
+            find(By.text("New playlist"));
+            assertFalse(device.hasObject(By.text("Create")));
+
+            find(By.text("New playlist")).click();
+            String name = title + " 15 b";
+            find(By.hint("Playlist name")).setText("  " + name + " ");
+            runForMessage(() -> {
+                instr.runOnMainSync(() -> nameField().onEditorAction(EditorInfo.IME_ACTION_DONE));
+                find(By.text("1 track \u00b7 has this song"));
+                assertTrue("The new playlist isn't in view", device.hasObject(By.text(name)));
+            }, "Added to " + name);
+            assertEquals(List.of(name), playlistsWith(track, db));
+        });
+    }
+    @Test public void pickerTreatsEveryAddressOfASongAsThatSong() throws Exception {
+        withSong((title, track, db) -> {
+            String older = "content://com.android.externalstorage.documents/tree/old/document/" + title;
+            long both = db.create(title + " both"), none = db.create(title + " none");
+            db.add(both, older);
+            db.add(both, track);
+            await("The library was never read", () -> onMain(() -> {
+                Library.Scan scan = current.get().rawScan();
+                return scan != null && scan.byUri().containsKey(track);
+            }));
+            // Android can still report the new song, and the scan that follows would drop the older address.
+            SystemClock.sleep(2000);
+            instr.runOnMainSync(() -> {
+                MainActivity a = current.get();
+                Library.Scan scan = a.rawScan();
+                Map<String,Track> known = new HashMap<>(scan.byUri());
+                known.put(older, scan.byUri().get(track));
+                a.playlists.library(new Library.Scan(scan.tracks(), known, "", scan.credits()));
+            });
+            openPicker(title);
+            find(By.text("2 tracks \u00b7 has this song"));
+            find(By.text(title + " both")).click();
+            await("Not every address was taken out", () -> db.songs(both).isEmpty());
+            db.add(none, older);
+            runForMessage(find(By.text(title + " none"))::click, "Added to " + title + " none");
+            assertEquals("The song is there twice", List.of(older), db.songs(none));
+        });
+    }
+    @Test public void stackShowsTheNewestCoversAndFollowsEveryChange() throws Exception {
+        instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33
+                ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE");
+        String title = "AkulaStack" + UUID.randomUUID().toString().substring(0, 8);
+        int[] colors = {Color.RED, 0, Color.GREEN, Color.BLUE, 0, Color.YELLOW};
+        List<Uri> songs = new ArrayList<>();
+        try (Playlists db = new Playlists(ctx)) {
+            for (int i = 0; i < colors.length; i++) {
+                songs.add(ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                        ContentUris.parseId(publishWave(title + " " + i))));
+                if (colors[i] != 0) Artwork.remember(ctx, songs.get(i), cover(colors[i]));
+            }
+            Uri newest = songs.get(5);
+            long list = db.create(title);
+            db.add(list, "content://gone/1");
+            for (int i = 0; i < 5; i++) db.add(list, songs.get(i).toString());
+            try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+                find(By.text("Playlists")).click();
+                awaitStack(title, Color.BLUE, Color.GREEN, Color.RED);
+
+                activity.onActivity(a -> a.playlists.trackOptions(a.trackFor(newest.toString()), null, null, null));
+                find(By.text("Add to playlist")).click();
+                find(By.text("ADD TO PLAYLIST"));
+                await("The song's own cover isn't shown", () -> onMain(() -> {
+                    View picture = shown(v -> v.getClass() == ImageView.class);
+                    Bitmap drawn = Bitmap.createBitmap(picture.getWidth(), picture.getHeight(), Bitmap.Config.ARGB_8888);
+                    picture.draw(new Canvas(drawn));
+                    return picture.getAlpha() == 1 && near(Color.YELLOW, drawn);
+                }));
+                instr.runOnMainSync(() -> described(title + ", 6 tracks").performClick());
+                assertTrue(device.wait(Until.gone(By.text("ADD TO PLAYLIST")), 10_000));
+                awaitStack(title, Color.YELLOW, Color.BLUE, Color.GREEN);
+
+                Artwork.remember(ctx, newest, cover(Color.MAGENTA));
+                activity.onActivity(a -> a.player.artwork.saved(newest));
+                awaitStack(title, Color.MAGENTA, Color.BLUE, Color.GREEN);
+
+                find(By.text(title)).click();
+                find(By.textContains("All playlists"));
+                awaitStack(title, Color.MAGENTA, Color.BLUE, Color.GREEN);
+                activity.onActivity(a -> a.playlists.removeEverywhere(List.of(newest.toString())));
+                awaitStack(title, Color.BLUE, Color.GREEN, Color.RED);
+                find(By.desc("More options for " + title + " 3")).click();
+                find(By.text("Move up")).click();
+                find(By.desc("More options for " + title + " 3")).click();
+                find(By.text("Move up")).click();
+                awaitStack(title, Color.GREEN, Color.BLUE, Color.RED);
+                find(By.textContains("All playlists")).click();
+                find(By.text("New playlist"));
+                awaitStack(title, Color.GREEN, Color.BLUE, Color.RED);
+            } finally { db.delete(list); }
+        } finally {
+            for (Uri song : songs) {
+                Artwork.forget(ctx, song);
+                ctx.getContentResolver().delete(song, null, null);
+            }
+        }
+    }
+    @Test public void smallCoversAreKeptForLaterLaunchesUntilTheFileChanges() throws Exception {
+        Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), 987_654_321_000L);
+        File kept = new File(ctx.getCacheDir(), "stack-covers/" + UUID.nameUUIDFromBytes(uri.toString().getBytes(StandardCharsets.UTF_8)));
+        StackCovers.Song song = new StackCovers.Song(uri, "first version"), changed = new StackCovers.Song(uri, "second version");
+        try {
+            Artwork.remember(ctx, uri, cover(Color.RED));
+            assertTrue(near(Color.RED, coverIn(new StackCovers(ctx, 90), song)));
+            await("No small copy was kept", kept::exists);
+            Artwork.forget(ctx, uri);
+            assertTrue("A later launch opened the song again", near(Color.RED, coverIn(new StackCovers(ctx, 90), song)));
+            StackCovers covers = new StackCovers(ctx, 90);
+            assertTrue("A changed file kept its old cover", covers.stock(coverIn(covers, changed)));
+        } finally {
+            Artwork.forget(ctx, uri);
+            kept.delete();
+        }
+    }
+    private Bitmap coverIn(StackCovers covers, StackCovers.Song song) throws Exception {
+        AtomicReference<Bitmap> found = new AtomicReference<>();
+        try {
+            onMain(() -> { covers.one(song, found::set); return null; });
+            await("The cover was never handed over", () -> found.get() != null);
+            return found.get();
+        } finally { covers.close(); }
+    }
+    private static Artwork.Cover cover(int color) {
+        Bitmap image = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888);
+        image.eraseColor(color);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertTrue(image.compress(Bitmap.CompressFormat.JPEG, 95, out));
+        return new Artwork.Cover(out.toByteArray(), 160, 90);
+    }
+    private static boolean near(int color, Bitmap cover) {
+        int seen = cover.getPixel(cover.getWidth() / 2, cover.getHeight() / 2);
+        return cover.getWidth() == cover.getHeight() && Math.abs(Color.red(seen) - Color.red(color)) < 24
+                && Math.abs(Color.green(seen) - Color.green(color)) < 24 && Math.abs(Color.blue(seen) - Color.blue(color)) < 24;
+    }
+    /** Waits until the stack beside this name shows covers in these colors, from the top down. */
+    private void awaitStack(String name, int... colors) throws Exception {
+        await("The stack beside " + name + " never showed the right covers", () -> onMain(() -> {
+            View label = shown(v -> v instanceof TextView text && name.contentEquals(text.getText()));
+            RecordStack stack = null;
+            for (View v = label; v != null && stack == null; v = v.getParent() instanceof View parent ? parent : null) stack = firstView(v, RecordStack.class);
+            if (stack == null || !stack.isShown() || stack.covers().size() != colors.length) return false;
+            for (int i = 0; i < colors.length; i++) if (!near(colors[i], stack.covers().get(i))) return false;
+            return true;
+        }));
+    }
+    /** The first match in the newest window that has one, so a sheet comes before the page behind it. */
+    private static View shown(Predicate<View> matches) {
+        List<View> roots = WindowInspector.getGlobalWindowViews();
+        for (int i = roots.size() - 1; i >= 0; i--) {
+            View found = shown(roots.get(i), matches);
+            if (found != null) return found;
+        }
+        return null;
+    }
+    private static View shown(View view, Predicate<View> matches) {
+        if (!view.isShown()) return null;
+        if (matches.test(view)) return view;
+        if (view instanceof ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = shown(group.getChildAt(i), matches);
+                if (found != null) return found;
+            }
+        return null;
+    }
+    private static View described(String description) {
+        View view = shown(v -> v.getContentDescription() != null && description.contentEquals(v.getContentDescription()));
+        assertNotNull("Nothing is described as " + description, view);
+        return view;
+    }
+    private static EditText nameField() {
+        return (EditText) shown(v -> v instanceof EditText field && "Playlist name".contentEquals(String.valueOf(field.getHint())));
+    }
+    private void assertRow(String description, String state, String action) throws Exception {
+        onMain(() -> {
+            View row = described(description);
+            assertEquals(state, String.valueOf(ViewCompat.getStateDescription(row)));
+            AccessibilityNodeInfo info = row.createAccessibilityNodeInfo();
+            assertEquals("android.widget.Button", String.valueOf(info.getClassName()));
+            assertEquals(action, info.getActionList().stream().filter(a -> a.getId() == AccessibilityNodeInfo.ACTION_CLICK)
+                    .map(a -> String.valueOf(a.getLabel())).findFirst().orElse(null));
+            return null;
+        });
+    }
+    private final AtomicReference<MainActivity> current = new AtomicReference<>();
+    private interface SongTest { void run(String title, String track, Playlists db) throws Exception; }
+    /** Runs a test with one new song in Library, then deletes the song and every playlist named after it. */
+    private void withSong(SongTest test) throws Exception {
+        instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33
+                ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE");
+        String title = "AkulaPick" + UUID.randomUUID().toString().substring(0, 8);
+        Uri download = publishWave(title);
+        String track = ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                ContentUris.parseId(download)).toString();
+        try (Playlists db = new Playlists(ctx)) {
+            try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+                activity.onActivity(current::set);
+                test.run(title, track, db);
+            } finally {
+                for (Playlists.Entry entry : db.all()) if (entry.name().startsWith(title)) db.delete(entry.id());
+            }
+        } finally { ctx.getContentResolver().delete(download, null, null); }
+    }
+    private void openPicker(String title) {
+        find(By.desc("More options for " + title)).click();
+        find(By.text("Add to playlist")).click();
+        find(By.text("ADD TO PLAYLIST"));
+    }
+    private void runForMessage(Runnable action, String message) throws Exception {
+        instr.getUiAutomation().executeAndWaitForEvent(action, event ->
+                event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+                        && event.getText().toString().contains(message), 10_000);
+    }
+    private static List<String> playlistsWith(String track, Playlists db) {
+        return db.all().stream().filter(entry -> db.songs(entry.id()).contains(track)).map(Playlists.Entry::name)
+                .collect(Collectors.toList());
     }
     @Test public void pastedLinkIsRejectedWhileRowsPreviewAndOnlyIconsDownload() throws Exception {
         YouTube.Video first = new YouTube.Video("piano", "Fixture piano", "Fixture channel", "");
