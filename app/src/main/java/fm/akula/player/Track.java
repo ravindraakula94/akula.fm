@@ -3,7 +3,6 @@ package fm.akula.player;
 import android.net.Uri;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
-import java.util.Locale;
 
 record Track(Uri uri, String title, String artist, String album, long duration) {
     MediaItem item() {
@@ -18,6 +17,6 @@ record Track(Uri uri, String title, String artist, String album, long duration) 
 
     static String time(long millis) {
         long seconds = Math.max(0, millis) / 1000;
-        return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+        return seconds / 60 + (seconds % 60 < 10 ? ":0" : ":") + seconds % 60;
     }
 }

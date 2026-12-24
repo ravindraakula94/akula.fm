@@ -178,15 +178,17 @@ final class LibraryPage {
                 }, null));
             }
         } else {
+            // While songs are still loading, a restored group may not be known yet.
+            List<Track> songs = selected != null ? selected.tracks() : group.isEmpty() ? scan.tracks() : Collections.emptyList();
             List<Track> queue = new ArrayList<>();
-            for (Track t : selected == null ? scan.tracks() : selected.tracks()) {
+            for (Track t : songs) {
                 if (!q.isEmpty() && !matches(t, q)) continue;
                 queue.add(t);
                 String artist = Library.credit(t.artist()), album = Library.albumName(t.album());
                 String detail = (artist.isEmpty() ? "Artist not tagged" : artist) + (album.isEmpty() ? "" : "  \u00b7  " + album);
                 rows.add(new Ui.Row(t.title(), detail, t.duration() > 0 ? Track.time(t.duration()) : "", null,
                         () -> app.player.play(queue, t),
-                        () -> app.playlists.trackOptions(t, () -> app.songDetails(t), () -> app.hideTrack(t), () -> app.deleteTrack(t))));
+                        () -> app.playlists.trackOptions(t, () -> app.songDetails(t), () -> app.hideTrack(t, scan.info(t)), () -> app.deleteTrack(t))));
             }
         }
         String label;

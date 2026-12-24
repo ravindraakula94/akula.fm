@@ -13,6 +13,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -88,6 +89,44 @@ public class LibraryInfoTest {
             assertEquals("Tag Folder", Library.merge(guessed, tags, folderAlbum).album());
             assertEquals("", Library.merge(guessed, new Library.Tags("", "", "", "", false, 0), folderAlbum).album());
         } finally { if (file.exists()) assertTrue(file.delete()); }
+    }
+
+    @Test public void savedTagsOutliveTheProcessButNotAChangedDeletedOrDamagedFile() throws Exception {
+        File file = new File(context().getCacheDir(), "tags-" + UUID.randomUUID());
+        Library.Source song = new Library.Source("file:primary:Music/a.opus", 10, 20, "1:1:1");
+        Library.Source edited = new Library.Source(song.key(), 11, 21, "1:1:2");
+        Library.Source kept = new Library.Source("file:primary:Music/b.mp3", 30, 40, "2:2:2");
+        Library.Source odd = new Library.Source("file:primary:Music/c.mp3", 50, 60, "3:3:3");
+        Library.Tags tags = new Library.Tags("\u0c05\u0c32 \ud83c\udfb5", "Singer", "Album", "Owner", true, 210_000);
+        Library.Tags none = new Library.Tags("", "", "", "", false, 0);
+        try {
+            TagCache first = new TagCache();
+            first.open(file);
+            first.put(song, tags);
+            first.put(kept, none);
+            first.put(odd, new Library.Tags("x".repeat(70_000), "", "", "", false, 0));
+            first.save();
+
+            TagCache second = new TagCache();
+            second.open(file);
+            assertEquals(tags, second.get(song));
+            assertEquals(none, second.get(kept));
+            assertNull(second.get(edited));
+            assertNull(second.get(odd));
+            second.retain(Collections.singleton(kept));
+            second.save();
+
+            TagCache third = new TagCache();
+            third.open(file);
+            assertNull("A deleted song's tags were kept", third.get(song));
+            assertEquals(none, third.get(kept));
+
+            byte[] saved = Files.readAllBytes(file.toPath());
+            Files.write(file.toPath(), Arrays.copyOf(saved, saved.length - 1));
+            TagCache damaged = new TagCache();
+            damaged.open(file);
+            assertNull(damaged.get(kept));
+        } finally { file.delete(); }
     }
 
     private static void writeTaggedAudio(File file) throws IOException {

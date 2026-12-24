@@ -33,6 +33,7 @@ switch inside it. They can be reviewed independently.
 - [ ] `SRC-08` **Removed recordings** in **Music folders** lists audio files hidden from the library and lets you add individual recordings or all of them back.
 - [ ] `SRC-09` **Excluded folders** in **Music folders** lists the folders that hold songs, with song counts. Songs in a checked folder or its subfolders are left out of the library and automatic lookups and show as unavailable in playlists; the files stay on the device.
 - [ ] `SRC-10` **Exclusion patterns** in **Music folders** adds or removes case-insensitive patterns, where `*` matches any text and `?` one character, such as `*ringtone*` or `*.amr`. Each pattern is checked against the file name, its path such as `Music/WhatsApp Audio/note.opus`, and the song title, and shows how many songs it excludes, updating as you type.
+- [ ] `SRC-11` List songs without waiting for their files to be read. On a first load, songs can be browsed and played while **Reading local audio...** shows and file tags fill in. Later launches read only new or changed files.
 
 ## Library: browsing and playback
 

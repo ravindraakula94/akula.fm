@@ -12,7 +12,6 @@ import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.MediaStore;
 import android.provider.MediaStore.Audio.Media;
-import android.util.LruCache;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.util.ArrayDeque;
@@ -27,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 final class Library {
@@ -58,9 +58,27 @@ final class Library {
         }
     }
     record Tags(String title, String artist, String album, String albumArtist, boolean compilation, long duration) {}
-    private record TagKey(Uri uri, Source source) {}
+    /** A song as Android lists it. {@code tags} stays null while its file still has to be opened for them. */
+    private static final class Found {
+        final Uri uri;
+        final String name;
+        final Source source;
+        final Tags index;
+        final boolean folderAlbum;
+        Tags tags;
+
+        Found(Uri uri, String name, Source source, Tags index, boolean folderAlbum, boolean needTags) {
+            this.uri = uri;
+            this.name = name;
+            this.source = source;
+            this.index = index;
+            this.folderAlbum = folderAlbum;
+            tags = needTags ? tagCache.get(source) : NO_TAGS;
+        }
+    }
     private static final Tags NO_TAGS = new Tags("", "", "", "", false, 0);
-    private static final LruCache<TagKey,Tags> EMBEDDED = new LruCache<>(1024);
+    /** Shared with cover edits, which read the same files. Tests replace it to start without any known tags. */
+    static TagCache tagCache = new TagCache();
     private static final Pattern SPACE = Pattern.compile("[\\p{javaWhitespace}\\p{Z}]+");
     private static final Pattern CREDIT_BREAK = Pattern.compile(";|\\s+(?:feat(?:uring)?\\.?|ft\\.?)\\s+", Pattern.CASE_INSENSITIVE);
     static final Comparator<Track> ORDER = Comparator.comparing(Track::title, String.CASE_INSENSITIVE_ORDER)
@@ -69,25 +87,58 @@ final class Library {
             "mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav", "wave", "amr", "mid", "midi"));
 
     static Scan read(ContentResolver resolver, boolean mediaAllowed, Uri tree, CancellationSignal cancel) {
-        List<Track> tracks = new ArrayList<>();
-        Map<String,Track> paths = new HashMap<>(), byUri = new HashMap<>();
-        Map<String,Info> credits = new HashMap<>();
+        return read(resolver, mediaAllowed, tree, cancel, null);
+    }
+
+    /** If files must be opened for their tags, {@code listed} first gets every song with what's known without them. */
+    static Scan read(ContentResolver resolver, boolean mediaAllowed, Uri tree, CancellationSignal cancel, Consumer<Scan> listed) {
+        List<Found> files = new ArrayList<>();
+        Map<String,Uri> paths = new HashMap<>(), aliases = new HashMap<>();
         List<String> errors = new ArrayList<>();
         try {
-            readMedia(resolver, tracks, paths, credits, mediaAllowed, cancel);
+            listMedia(resolver, files, paths, mediaAllowed, cancel);
         } catch (SecurityException | IllegalStateException | IllegalArgumentException e) {
             errors.add("Couldn't read device audio: " + e.getMessage());
         }
         if (tree != null) {
             try {
-                readFolder(resolver, tree, tracks, paths, byUri, credits, cancel);
+                listFolder(resolver, tree, files, paths, aliases, cancel);
             } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
                 errors.add("Couldn't read the selected folder. Choose it again. " + e.getMessage());
             }
         }
+        String warning = android.text.TextUtils.join("\n", errors);
+        Set<Source> sources = new HashSet<>();
+        boolean unopened = false;
+        for (Found file : files) {
+            sources.add(file.source);
+            unopened |= file.tags == null;
+        }
+        if (unopened && listed != null) listed.accept(scan(files, aliases, warning));
+        openTags(resolver, files, cancel);
+        if (errors.isEmpty()) tagCache.retain(sources);
+        return scan(files, aliases, warning);
+    }
+
+    private static void openTags(ContentResolver r, List<Found> files, CancellationSignal cancel) {
+        for (Found file : files) if (file.tags == null) file.tags = embedded(r, file.uri, file.source, cancel);
+    }
+
+    private static Scan scan(List<Found> files, Map<String,Uri> aliases, String warning) {
+        List<Track> tracks = new ArrayList<>(files.size());
+        Map<String,Track> byUri = new HashMap<>();
+        Map<String,Info> credits = new HashMap<>();
+        for (Found file : files) {
+            Tags tags = merge(file.index, file.tags == null ? NO_TAGS : file.tags, file.folderAlbum);
+            Track track = new Track(file.uri, text(tags.title, text(file.name, "Untitled")), credit(tags.artist),
+                    albumName(tags.album), Math.max(0, tags.duration));
+            tracks.add(track);
+            byUri.put(file.uri.toString(), track);
+            credits.put(file.uri.toString(), local(file.source, tags.artist, tags.albumArtist, tags.compilation));
+        }
+        aliases.forEach((document, uri) -> byUri.put(document, byUri.get(uri.toString())));
         tracks.sort(ORDER);
-        for (Track track : tracks) byUri.put(track.uri().toString(), track);
-        return new Scan(tracks, byUri, android.text.TextUtils.join("\n", errors), credits);
+        return new Scan(tracks, byUri, warning, credits);
     }
 
     private static Cursor mediaRows(ContentResolver r, Uri from, String selection, String[] args, CancellationSignal cancel) {
@@ -105,23 +156,19 @@ final class Library {
 
     /** One MediaStore audio item exactly as {@link #read} sees it; the scan is empty if the item is gone or pending. */
     static Scan media(ContentResolver r, Uri item, CancellationSignal cancel) {
-        List<Track> tracks = new ArrayList<>();
-        Map<String,Info> credits = new HashMap<>();
-        readMedia(r, mediaRows(r, item, Media.IS_PENDING + "=0", null, cancel), tracks, new HashMap<>(), credits, cancel);
-        Map<String,Track> byUri = new HashMap<>();
-        for (Track track : tracks) byUri.put(track.uri().toString(), track);
-        return new Scan(tracks, byUri, "", credits);
+        List<Found> files = new ArrayList<>();
+        listMedia(mediaRows(r, item, Media.IS_PENDING + "=0", null, cancel), files, new HashMap<>(), cancel);
+        openTags(r, files, cancel);
+        return scan(files, Collections.emptyMap(), "");
     }
 
-    private static void readMedia(ContentResolver r, List<Track> out, Map<String,Track> paths,
-                                  Map<String,Info> credits, boolean all, CancellationSignal cancel) {
+    private static void listMedia(ContentResolver r, List<Found> out, Map<String,Uri> paths, boolean all, CancellationSignal cancel) {
         String selection = Media.IS_PENDING + "=0" + (all ? "" : " AND " + Media.RELATIVE_PATH + "=?");
         String[] args = all ? null : new String[]{AudioDownload.DIRECTORY};
-        readMedia(r, mediaRows(r, Media.EXTERNAL_CONTENT_URI, selection, args, cancel), out, paths, credits, cancel);
+        listMedia(mediaRows(r, Media.EXTERNAL_CONTENT_URI, selection, args, cancel), out, paths, cancel);
     }
 
-    private static void readMedia(ContentResolver r, Cursor rows, List<Track> out, Map<String,Track> paths,
-                                  Map<String,Info> credits, CancellationSignal cancel) {
+    private static void listMedia(Cursor rows, List<Found> out, Map<String,Uri> paths, CancellationSignal cancel) {
         try (Cursor c = rows) {
             if (c == null) throw new IllegalStateException("MediaStore is unavailable.");
             int albumArtist = -1, compilation = -1, added = -1, changed = -1;
@@ -143,15 +190,14 @@ final class Library {
                         flag(string(c, compilation)), c.getLong(6));
                 boolean folderAlbum = folderAlbum(folder, index.album);
                 boolean needTags = folderAlbum || albumArtist < 0 || credit(index.artist).isEmpty() || albumName(index.album).isEmpty();
-                Tags tags = needTags ? embedded(r, uri, source, cancel) : NO_TAGS;
-                Track track = add(out, credits, uri, name, merge(index, tags, folderAlbum), source);
-                if (path != null) paths.put(path, track);
+                out.add(new Found(uri, name, source, index, folderAlbum, needTags));
+                if (path != null) paths.put(path, uri);
             }
         }
     }
 
-    private static void readFolder(ContentResolver r, Uri tree, List<Track> out, Map<String,Track> paths,
-                                   Map<String,Track> byUri, Map<String,Info> credits, CancellationSignal cancel) {
+    private static void listFolder(ContentResolver r, Uri tree, List<Found> out, Map<String,Uri> paths,
+                                   Map<String,Uri> aliases, CancellationSignal cancel) {
         String[] cols = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
                 Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED};
         ArrayDeque<String> pending = new ArrayDeque<>();
@@ -176,13 +222,13 @@ final class Library {
                         Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, id);
                         String path = "com.android.externalstorage.documents".equals(tree.getAuthority()) && colon > 0
                                 ? id.substring(0, colon).toLowerCase(Locale.ROOT) + id.substring(colon) : null;
-                        Track indexed = path == null ? null : paths.get(path);
-                        if (indexed != null) byUri.put(document.toString(), indexed);
+                        Uri indexed = path == null ? null : paths.get(path);
+                        if (indexed != null) aliases.put(document.toString(), indexed);
                         else {
                             long millis = number(c, modified);
                             Source source = new Source(path == null ? document.toString() : "file:" + path,
                                     number(c, size), millis > 0 ? millis / 1000 : -1, Long.toString(millis));
-                            add(out, credits, document, name, embedded(r, document, source, cancel), source);
+                            out.add(new Found(document, name, source, NO_TAGS, false, true));
                         }
                     }
                 }
@@ -195,8 +241,19 @@ final class Library {
     private static boolean flag(String value) { return "1".equals(value) || "true".equalsIgnoreCase(value) || "yes".equalsIgnoreCase(value); }
 
     static String clean(String value) {
-        return value == null ? "" : SPACE.matcher(Normalizer.normalize(value.replace('\0', ' '), Normalizer.Form.NFC))
-                .replaceAll(" ").trim();
+        if (value == null) return "";
+        String s = Normalizer.normalize(value.replace('\0', ' '), Normalizer.Form.NFC);
+        return spaced(s) ? s : SPACE.matcher(s).replaceAll(" ").trim();
+    }
+    /** Whether single spaces already separate the words, as in nearly every name. Large libraries can't afford a regex for each. */
+    private static boolean spaced(String s) {
+        char previous = ' ';
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == ' ' ? previous == ' ' : c < ' ' || Character.isWhitespace(c) || Character.isSpaceChar(c)) return false;
+            previous = c;
+        }
+        return previous != ' ' || s.isEmpty();
     }
     static String key(String value) { return clean(value).toLowerCase(Locale.ROOT); }
     static String text(String value, String fallback) {
@@ -217,13 +274,6 @@ final class Library {
         String value = artist == null ? "" : clean(artist.replace('\0', ';').replace('\u001f', ';'));
         return new Info(source, Arrays.asList(CREDIT_BREAK.split(value)), albumArtist, compilation, "", "");
     }
-    private static Track add(List<Track> out, Map<String,Info> credits, Uri uri, String name, Tags tags, Source source) {
-        Track track = new Track(uri, text(tags.title, text(name, "Untitled")), credit(tags.artist), albumName(tags.album),
-                Math.max(0, tags.duration));
-        out.add(track);
-        credits.put(uri.toString(), local(source, tags.artist, tags.albumArtist, tags.compilation));
-        return track;
-    }
     static boolean folderAlbum(String path, String album) {
         if (path == null || albumName(album).isEmpty()) return false;
         int end = path.length();
@@ -239,31 +289,32 @@ final class Library {
                 embedded.compilation || index.compilation, index.duration > 0 ? index.duration : embedded.duration);
     }
 
+    /** Opens a file for its tags and keeps them until the file changes. */
     static Tags embedded(ContentResolver resolver, Uri uri, Source source, CancellationSignal cancel) {
-        boolean cacheable = source.bytes >= 0 && source.modifiedSeconds > 0;
-        TagKey key = new TagKey(uri, source);
-        Tags cached = cacheable ? EMBEDDED.get(key) : null;
-        if (cached != null) return cached;
         try (AssetFileDescriptor fd = resolver.openAssetFileDescriptor(uri, "r", cancel);
              MediaMetadataRetriever metadata = new MediaMetadataRetriever()) {
             if (fd == null) return NO_TAGS;
             if (fd.getDeclaredLength() < 0) metadata.setDataSource(fd.getFileDescriptor());
             else metadata.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getDeclaredLength());
-            String duration = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
             long millis = 0;
-            try { if (duration != null) millis = Long.parseLong(duration); } catch (NumberFormatException ignored) {}
-            Tags result = new Tags(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
-                    metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
-                    metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-                    metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
-                    flag(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPILATION)), millis);
+            try { millis = Long.parseLong(tag(metadata, MediaMetadataRetriever.METADATA_KEY_DURATION)); } catch (NumberFormatException ignored) {}
+            Tags result = new Tags(tag(metadata, MediaMetadataRetriever.METADATA_KEY_TITLE),
+                    tag(metadata, MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                    tag(metadata, MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                    tag(metadata, MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                    flag(tag(metadata, MediaMetadataRetriever.METADATA_KEY_COMPILATION)), millis);
             cancel.throwIfCanceled();
-            if (cacheable) EMBEDDED.put(key, result);
+            // Without a size and time, there's no telling when the file changes.
+            if (source.bytes >= 0 && source.modifiedSeconds > 0) tagCache.put(source, result);
             return result;
         } catch (IOException | RuntimeException unreadable) {
             cancel.throwIfCanceled();
             return NO_TAGS;
         }
+    }
+    private static String tag(MediaMetadataRetriever metadata, int key) {
+        String value = metadata.extractMetadata(key);
+        return value == null ? "" : value;
     }
 
     record Group(String key, String name, String credit, List<Track> tracks) {}

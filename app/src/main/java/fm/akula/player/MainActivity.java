@@ -38,6 +38,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.Lifecycle;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -304,7 +305,7 @@ public final class MainActivity extends ComponentActivity {
         Library.Scan raw = lastRawScan;
         CancellationSignal task = new CancellationSignal();
         scan = task;
-        disk.execute(() -> applyCredits(task, raw));
+        disk.execute(() -> applyCredits(task, raw, true));
     }
     void requestAudio() {
         if (prefs.getBoolean("askedAudio", false) && !shouldShowRequestPermissionRationale(permission()) && !canReadAudio()) {
@@ -380,6 +381,11 @@ public final class MainActivity extends ComponentActivity {
         message(note);
     }
     void songDetails(Track track) {
+        // Edits are matched to the file's own tags, so wait until the first load has read them.
+        if (lastRawScan == null || !lastRawScan.byUri().containsKey(track.uri().toString())) {
+            message("Still reading this song. Try again in a moment.");
+            return;
+        }
         new TrackDetailsDialog(this, ui, credits, autoLibrary).show(track);
     }
     void embedTrackCover(Track track, Artwork.Cover cover, Consumer<CoverEmbedder.Outcome> callback) {
@@ -438,8 +444,7 @@ public final class MainActivity extends ComponentActivity {
     void refreshCredits() {
         if (lastRawScan != null) applyLastScan(); else refresh();
     }
-    void hideTrack(Track track) {
-        Library.Info info = lastRawScan != null ? lastRawScan.info(track) : null;
+    void hideTrack(Track track, Library.Info info) {
         hidden.hide(track, info);
         if (lastRawScan != null) applyLastScan(); else refresh();
         message("Removed from library. Restore it in Folders.");
@@ -617,37 +622,45 @@ public final class MainActivity extends ComponentActivity {
         scan = task;
         boolean allowed = canReadAudio();
         Uri folder = tree();
-        if (tracks.isEmpty()) library.update(tracks, warning, true);
+        boolean blank = tracks.isEmpty();
+        if (blank) library.update(tracks, warning, true);
         disk.execute(() -> {
-            Library.Scan raw;
             try {
-                raw = Library.read(getContentResolver(), allowed, folder, task);
+                Library.tagCache.open(new File(getCacheDir(), "embedded-tags"));
+                // Opening many new files can take minutes. Don't keep an empty page waiting for it.
+                Library.Scan raw = Library.read(getContentResolver(), allowed, folder, task,
+                        blank ? listed -> applyCredits(task, listed, false) : null);
                 task.throwIfCanceled();
-            } catch (OperationCanceledException e) { return; }
-            applyCredits(task, raw);
+                applyCredits(task, raw, true);
+            } catch (OperationCanceledException e) {
+                // The next scan continues from the tags saved below.
+            } finally { Library.tagCache.save(); }
         });
     }
-    private void applyCredits(CancellationSignal task, Library.Scan raw) {
+    /** A scan is incomplete until the files that need it have been opened for their tags. */
+    private void applyCredits(CancellationSignal task, Library.Scan raw, boolean complete) {
         if (task.isCanceled()) return;
         Library.Scan visible = hidden.filter(exclusions.filter(raw));
-        try { publish(task, raw, visible, credits.apply(visible), false); }
+        try { publish(task, raw, visible, credits.apply(visible), complete, false); }
         catch (IOException e) {
             String notice = visible.warning().isEmpty() ? CREDIT_WARNING : visible.warning() + "\n" + CREDIT_WARNING;
-            publish(task, raw, visible, new Library.Scan(visible.tracks(), visible.byUri(), notice, visible.credits()), true);
+            publish(task, raw, visible, new Library.Scan(visible.tracks(), visible.byUri(), notice, visible.credits()), complete, true);
         }
     }
-    private void publish(CancellationSignal task, Library.Scan raw, Library.Scan visible, Library.Scan result, boolean failedCredits) {
+    private void publish(CancellationSignal task, Library.Scan raw, Library.Scan visible, Library.Scan result,
+                         boolean complete, boolean failedCredits) {
         main.post(() -> {
             if (!started || scan != task) return;
-            scan = null;
-            lastRawScan = raw;
             tracks = result.tracks();
             byUri = result.byUri();
             warning = result.warning();
             playlists.library(byUri);
             discover.library(raw);
-            library.update(result, false);
+            library.update(result, !complete);
             player.refreshMetadata();
+            if (!complete) return;
+            scan = null;
+            lastRawScan = raw;
             if (!failedCredits) autoLibrary.submit(visible, result);
             if (!failedCredits) {
                 covers.library(raw);

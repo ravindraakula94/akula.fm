@@ -105,6 +105,9 @@ To check the file hash and the signature on a computer, follow step 3 of
 - On an artist or album page, **Find more** searches **Discover** for more of
   their music.
 - Library updates automatically when songs change and when you return to the app.
+- When you add a lot of music, the songs are listed right away. Missing artists
+  and albums fill in while **Reading local audio...** shows. akula.fm reads
+  each file only once, so a large library still opens quickly.
 - **Artists** and **Albums** only show songs that akula.fm has identified.
   Other songs stay under **Songs**. See
   [Fix a song's details, lyrics or cover](#fix-a-songs-details-lyrics-or-cover).

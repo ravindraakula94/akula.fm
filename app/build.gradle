@@ -39,7 +39,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix '.preview'
-            versionNameSuffix '-preview.19'
+            versionNameSuffix '-preview.23'
         }
         release {
             minifyEnabled true

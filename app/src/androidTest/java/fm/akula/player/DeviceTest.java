@@ -67,6 +67,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -717,6 +718,70 @@ public class DeviceTest {
                 if (child != null) return child;
             }
         return null;
+    }
+    @Test public void songsAppearWhileTheirFilesAreReadAndARelaunchDoesNotReadThemAgain() throws Exception {
+        instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33
+                ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE");
+        String title = "AkulaLoad" + UUID.randomUUID().toString().substring(0, 8);
+        Uri download = publishWave(title);
+        TagCache running = Library.tagCache;
+        CountDownLatch release = new CountDownLatch(1);
+        List<Library.Source> opened = new CopyOnWriteArrayList<>();
+        try {
+            Library.tagCache = coldTags(source -> {
+                opened.add(source);
+                try { assertTrue(release.await(45, TimeUnit.SECONDS)); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            });
+            Library.Source song;
+            try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+                find(By.desc("More options for " + title)).click();
+                find(By.text("Song details")).click();
+                assertNull("Details opened before the file's own tags were known",
+                        device.wait(Until.findObject(By.text("SONG DETAILS")), 2000));
+                find(By.text("Reading local audio..."));
+                find(By.desc("More options for " + title)).click();
+                find(By.text("Remove from library")).click();
+                release.countDown();
+                song = awaitSource(activity, title);
+                assertTrue("The fixture never needed its file opened", opened.contains(song));
+                await("The song was removed by its media ID, which Android can give to another song",
+                        () -> new HiddenTracks(ctx).restore(song.key()));
+                await("Tags weren't kept for the next launch", () -> {
+                    TagCache saved = new TagCache();
+                    saved.open(new File(ctx.getCacheDir(), "embedded-tags"));
+                    return saved.get(song) != null;
+                });
+            }
+            opened.clear();
+            Library.tagCache = coldTags(opened::add);
+            try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+                find(By.desc("More options for " + title));
+                assertEquals(song, awaitSource(activity, title));
+                assertFalse("The relaunch opened the same file again", opened.contains(song));
+            }
+        } finally {
+            release.countDown();
+            Library.tagCache = running;
+            ctx.getContentResolver().delete(download, null, null);
+        }
+    }
+    /** Starts without tags in memory, as a new process does, and reports each file whose tags had to be read. */
+    private static TagCache coldTags(Consumer<Library.Source> opened) {
+        return new TagCache() {
+            @Override void put(Library.Source source, Library.Tags tags) {
+                opened.accept(source);
+                super.put(source, tags);
+            }
+        };
+    }
+    private Library.Source awaitSource(ActivityScenario<MainActivity> activity, String title) throws Exception {
+        AtomicReference<Library.Scan> scan = new AtomicReference<>();
+        await("Library didn't finish loading", () -> {
+            activity.onActivity(a -> scan.set(a.rawScan()));
+            return scan.get() != null;
+        });
+        return scan.get().info(scan.get().tracks().stream().filter(t -> t.title().startsWith(title)).findFirst().get()).source();
     }
     @Test public void selectedDownloadFolderResolvesBeforeAndAfterMediaIndexing() throws Exception {
         instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33

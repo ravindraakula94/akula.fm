@@ -82,6 +82,17 @@ when the app resumes or Android reports a change.
 An open artist or album has **Find more**, which searches Discover for more
 of their songs.
 
+A scan lists songs from Android's media index. When the index has no artist or
+album, or an album that's only the folder's name, the scan opens the file for
+its own tags. That includes every Discover download and every file found only in
+the extra folder. Opening a file takes far longer than listing it, so
+[TagCache](../app/src/main/java/fm/akula/player/TagCache.java) keeps each file
+version's tags in the app's private cache, and later launches open only new or
+changed files. If nothing is on screen yet and some files still need opening,
+Library shows the listed songs first and fills in the tags when the scan
+finishes. **Song details** waits for that, because corrections are matched to a
+file's own tags. Clearing the app's cache only means reading the files once more.
+
 ### Covers
 
 Songs saved from Discover carry the video's thumbnail inside the audio file,
