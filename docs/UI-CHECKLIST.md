@@ -92,7 +92,7 @@ Automatic identification and online lyrics are **always on**; there is no setup 
 - [ ] `SLEEP-03` Show how many songs will play, when the music stops and the song it ends with. With **Repeat one**, count plays. While paused, show minutes of music instead of a clock time.
 - [ ] `SLEEP-04` Stop at the end of the song that's playing when the time is up, with its last minute going down to 40% volume. If it would end more than five minutes later, or its length is unknown, fade to silence and stop right on time. The next play is at full volume and goes on from there.
 - [ ] `SLEEP-05` With repeat off, end the scale where the queue does with **End**, leaving out the times that would play to the end of its last song. **End** stays the end of the queue after seeking or skipping back. If repeat is turned on, the music still stops with the same song.
-- [ ] `SLEEP-06` Return to Now Playing with **Done**, Android Back or by itself about 3 seconds after the finger lifts. It never leaves by itself while TalkBack is exploring by touch.
+- [ ] `SLEEP-06` Return to Now Playing with **Done**, Android Back or by itself about 3 seconds after the finger lifts. With TalkBack it stays open, starts at the wave and reads out each time that's set. On a small screen the wave scrolls into view.
 - [ ] `SLEEP-07` Count down in whole minutes beside the crescent, which wanes, and in the mini-player. Leave the minutes out where there's no room.
 - [ ] `SLEEP-08` Wait while the music is paused, and forget the timer after 30 minutes. After a skip, a seek or a change to the queue, work out the stop again from the time left; in the last minute, allow the new song or five more minutes.
 

@@ -12,6 +12,7 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.format.DateFormat;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 import androidx.activity.ComponentDialog;
@@ -323,8 +324,10 @@ public class SleepTimerTest {
                 assertEquals("Off", state(app, "wave"));
                 assertEquals("The sheet moved", height, height(app));
 
-                // The lowest part of a label is right above the play button.
-                tap(app, 3);
+                // The lowest part of a label is right above the play button. A screen reader reads out what's chosen there.
+                instr.getUiAutomation().executeAndWaitForEvent(() -> tap(app, 3), e ->
+                        "Stop the music after".equals(String.valueOf(e.getContentDescription()))
+                                && (e.getContentChangeTypes() & AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION) != 0, 15_000);
                 find(By.text("8 plays"));
                 String ends = "Ends at " + DateFormat.getTimeFormat(ctx).format(onMain(SleepTimer.LIVE::ends));
                 find(By.text(ends + "  \u00b7  after " + title));

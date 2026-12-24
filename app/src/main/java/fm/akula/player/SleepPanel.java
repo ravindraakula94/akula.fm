@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.graphics.Color;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.InsetDrawable;
 import android.os.SystemClock;
@@ -82,6 +83,7 @@ final class SleepPanel implements SleepWave.Keeper {
         minutes.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         minutes.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         minutes.setOnClickListener(v -> crescent.performClick());
+        minutes.setFocusable(false);  // The crescent is enough for a keyboard.
         count = ui.text("", ui.shortLandscape() ? 22 : 27, Ui.INK);
         count.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         ui.singleLine(count);
@@ -129,6 +131,7 @@ final class SleepPanel implements SleepWave.Keeper {
         LinearLayout words = ui.col();
         words.setGravity(Gravity.BOTTOM);
         words.setScreenReaderFocusable(true);
+        words.setAccessibilityPaneTitle("Sleep timer");
         words.addView(count);
         words.addView(detail);
         // With large type the second line needs to wrap, which a short song name alone wouldn't leave room for.
@@ -179,6 +182,8 @@ final class SleepPanel implements SleepWave.Keeper {
         show(shown);
         View next = set ? wave : crescent;
         next.requestFocus();
+        // On a small screen with large type the sheet scrolls, and the wave could be below its edge.
+        if (set) wave.requestRectangleOnScreen(new Rect(0, 0, wave.getWidth(), wave.getHeight()));
         if (!ValueAnimator.areAnimatorsEnabled()) { show(set ? 1 : 0); return; }
         motion = ValueAnimator.ofFloat(shown, set ? 1 : 0);
         motion.setDuration(set ? 420 : 280);
