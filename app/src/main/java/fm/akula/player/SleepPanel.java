@@ -15,7 +15,6 @@ import android.text.format.DateFormat;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
-import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -42,7 +41,6 @@ final class SleepPanel implements SleepWave.Keeper {
     private final SleepTimer timer = SleepTimer.LIVE;
     private final Ui ui;
     private final Function<MediaItem, String> title;
-    private final AccessibilityManager reader;
     private final TextView heading, minutes, count, detail;
     private final Moon moon;
     final ImageButton crescent;
@@ -51,12 +49,11 @@ final class SleepPanel implements SleepWave.Keeper {
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() { open(false); }
     };
-    private final Runnable leave;
     private ImageView cover;
     private View credits;
     private SleepWave wave;
     private ValueAnimator motion;
-    private boolean open, touched;  // touched means that a finger has chosen a time since it opened.
+    private boolean open;
     private float shown;
     private long picked;  // When a time was last chosen here, or 0.
     private String state = "Off";
@@ -65,9 +62,7 @@ final class SleepPanel implements SleepWave.Keeper {
         this.ui = ui;
         this.heading = heading;
         this.title = title;
-        reader = ui.ctx.getSystemService(AccessibilityManager.class);
         dialog.getOnBackPressedDispatcher().addCallback(back);
-        leave = () -> { if (!reader.isTouchExplorationEnabled()) open(false); };
         moon = new Moon(ui.dp(20), Ui.MINT);
         crescent = ui.icon(Glyph.Mark.MORE, "Sleep timer", 20, Ui.SOFT, Color.TRANSPARENT, () -> open(true));
         crescent.setImageDrawable(moon);
@@ -171,10 +166,8 @@ final class SleepPanel implements SleepWave.Keeper {
     private void open(boolean set) {
         if (open == set) return;
         open = set;
-        touched = false;
         picked = 0;
         back.setEnabled(set);
-        wave.removeCallbacks(leave);
         heading.setMinimumHeight(heading.getHeight());
         heading.setText(set ? "SLEEP TIMER" : "NOW PLAYING");
         refresh();
@@ -214,7 +207,6 @@ final class SleepPanel implements SleepWave.Keeper {
     }
     void close() {
         back.remove();
-        wave.removeCallbacks(leave);
         if (motion != null) motion.cancel();
     }
 
@@ -272,24 +264,12 @@ final class SleepPanel implements SleepWave.Keeper {
         return line.bottom - line.top;
     }
 
-    @Override public void held(long time) {
-        wave.removeCallbacks(leave);
-        describe();
-    }
-    @Override public void chosen(long time, boolean finger) {
+    @Override public void held(long time) { describe(); }
+    @Override public void chosen(long time) {
         picked = SystemClock.elapsedRealtime();
-        touched |= finger;
         timer.start(time);
         refresh();
-        if (finger) leaveSoon();
     }
-    @Override public void cancelled() {
-        refresh();
-        if (touched) leaveSoon();
-    }
-    private void leaveSoon() {
-        wave.postDelayed(leave, reader.getRecommendedTimeoutMillis(3000,
-                AccessibilityManager.FLAG_CONTENT_TEXT | AccessibilityManager.FLAG_CONTENT_CONTROLS));
-    }
+    @Override public void cancelled() { refresh(); }
     @Override public CharSequence state() { return state; }
 }

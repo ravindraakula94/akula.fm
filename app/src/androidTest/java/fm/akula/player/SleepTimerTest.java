@@ -333,6 +333,9 @@ public class SleepTimerTest {
                 find(By.text(ends + "  \u00b7  after " + title));
                 assertEquals("30 minutes. 8 plays, e" + ends.substring(1) + ", after " + title, state(app, "wave"));
                 assertEquals("The sheet moved", height, height(app));
+                SystemClock.sleep(6000);
+                assertTrue("It closed by itself", device.hasObject(By.text("SLEEP TIMER")));
+                find(By.text("Done")).click();
                 find(By.text("NOW PLAYING"));
                 find(By.desc("Pause"));
                 assertEquals("The sheet moved", height, height(app));
@@ -358,7 +361,7 @@ public class SleepTimerTest {
                 find(By.text("NOW PLAYING"));
                 assertEquals("Off", state(app, "crescent"));
 
-                // Untouched, it stays until it's told to go, so only Back can bring this one back.
+                // Back closes this first, and Now Playing only after that.
                 find(By.desc("Sleep timer")).click();
                 find(By.text("SLEEP TIMER"));
                 device.pressBack();

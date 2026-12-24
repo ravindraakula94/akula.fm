@@ -37,7 +37,7 @@ final class SleepWave extends View {
     interface Keeper {
         /** A finger holds the moon at {@code time}. Nothing is set yet. */
         void held(long time);
-        void chosen(long time, boolean finger);
+        void chosen(long time);
         void cancelled();
         /** The time under the moon and what it means, for a screen reader. */
         CharSequence state();
@@ -251,7 +251,7 @@ final class SleepWave extends View {
             case MotionEvent.ACTION_UP -> {
                 pick(x);
                 held = false;
-                choose(true);
+                choose();
                 performClick();
             }
             case MotionEvent.ACTION_CANCEL -> {
@@ -271,8 +271,8 @@ final class SleepWave extends View {
         }
         keeper.held(next);
     }
-    private void choose(boolean finger) {
-        keeper.chosen(time, finger);
+    private void choose() {
+        keeper.chosen(time);
         // A screen reader reads this out when it changes.
         ViewCompat.setStateDescription(this, keeper.state());
     }
@@ -293,7 +293,7 @@ final class SleepWave extends View {
         if (i < 0 || i >= times.length || times[i] == time) return false;
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         move(times[i], name(times[i]), 280);
-        choose(false);
+        choose();
         return true;
     }
     @Override public boolean onKeyDown(int key, KeyEvent e) {
