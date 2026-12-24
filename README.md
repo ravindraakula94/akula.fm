@@ -139,7 +139,7 @@ To check the file hash and the signature on a computer, follow step 3 of
 1. In **Now Playing**, tap the crescent at the top.
 2. Tap a time under the wave, or slide the moon to one in between. You'll see
    how many songs will play, when the music stops and which song it ends with.
-3. Tap **Done**, use Android's Back, or just wait a few seconds to go back.
+3. Tap **Done** or use Android's Back to go back.
 
 Good to know:
 

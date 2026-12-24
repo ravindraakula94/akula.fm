@@ -2,10 +2,12 @@ package fm.akula.player;
 
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Bundle;
 import android.text.TextPaint;
 import android.view.HapticFeedbackConstants;
@@ -35,7 +37,7 @@ final class SleepWave extends View {
     interface Keeper {
         /** A finger holds the moon at {@code time}. Nothing is set yet. */
         void held(long time);
-        void chosen(long time, boolean finger);
+        void chosen(long time);
         void cancelled();
         /** The time under the moon and what it means, for a screen reader. */
         CharSequence state();
@@ -85,12 +87,13 @@ final class SleepWave extends View {
             light[i] = ColorUtils.setAlphaComponent(Ui.MINT, (int) Math.round(87 * Math.exp(-Math.pow(i / 3.05, 2))));
         glow.setShader(new RadialGradient(0, 0, 40 * dp, light, null, Shader.TileMode.CLAMP));
         setFocusable(true);
+        setBackground(new InsetDrawable(ui.press(Color.TRANSPARENT, 14), side - ui.dp(8), 0, side - ui.dp(8), ui.dp(2)));
         setContentDescription("Stop the music after");
-        setAccessibilityPaneTitle("Sleep timer");
         ViewCompat.setAccessibilityDelegate(this, new AccessibilityDelegateCompat() {
             @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
                 info.setClassName(SeekBar.class.getName());
+                info.setRequestInitialAccessibilityFocus(true);
                 // Read out when asked for, and not each time a minute passes.
                 info.setStateDescription(keeper.state());
                 info.setRangeInfo(new RangeInfoCompat(RangeInfoCompat.RANGE_TYPE_INT, 0, times.length - 1,
@@ -248,7 +251,7 @@ final class SleepWave extends View {
             case MotionEvent.ACTION_UP -> {
                 pick(x);
                 held = false;
-                keeper.chosen(time, true);
+                choose();
                 performClick();
             }
             case MotionEvent.ACTION_CANCEL -> {
@@ -268,6 +271,11 @@ final class SleepWave extends View {
         }
         keeper.held(next);
     }
+    private void choose() {
+        keeper.chosen(time);
+        // A screen reader reads this out when it changes.
+        ViewCompat.setStateDescription(this, keeper.state());
+    }
     private boolean scrolls() {
         for (ViewParent p = getParent(); p instanceof View v; p = v.getParent())
             if (v.canScrollVertically(1) || v.canScrollVertically(-1)) return true;
@@ -285,8 +293,7 @@ final class SleepWave extends View {
         if (i < 0 || i >= times.length || times[i] == time) return false;
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         move(times[i], name(times[i]), 280);
-        keeper.chosen(time, false);
-        ViewCompat.setStateDescription(this, keeper.state());
+        choose();
         return true;
     }
     @Override public boolean onKeyDown(int key, KeyEvent e) {
