@@ -101,6 +101,7 @@ public final class MainActivity extends ComponentActivity {
     private PendingCovers covers;
     private String pendingCover;
     private Consumer<CoverEmbedder.Outcome> coverCallback;
+    private TrackDetailsDialog info;
     private final OnBackPressedCallback backCallback = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() {
             if (tab == 0) library.back(); else playlists.back();
@@ -142,7 +143,7 @@ public final class MainActivity extends ComponentActivity {
             ui.pad(pages[i], compact ? 12 : 16, compact ? 2 : 4);
         }
         player = new PlayerBar(this, ui);
-        player.onDetails(this::songDetails);
+        player.onDetails(track -> info(track, true));
         playlists = new PlaylistsPage(this, ui, pages[1]);
         library = new LibraryPage(this, ui, pages[0]);
         discover = new DiscoverPage(this, ui);
@@ -263,6 +264,7 @@ public final class MainActivity extends ComponentActivity {
         super.onStop();
     }
     @Override protected void onDestroy() {
+        if (info != null) info.close();
         PendingCovers.detach(this);
         autoLibrary.close();
         discover.close();
@@ -278,12 +280,15 @@ public final class MainActivity extends ComponentActivity {
     String lookupWarning() { return lookupWarning; }
 
     private void lookupFailed(String text) {
+        // Also runs with no text after lookups that went well.
+        if (started && info != null) info.lookedUp();
         if (!started || text.equals(lookupWarning)) return;
         lookupWarning = text;
         library.render();
     }
     private void lyricsChanged() {
         if (started && player != null) player.refreshLyrics();
+        if (started && info != null) info.refreshLyrics();
     }
     AutoLyrics.Text lyricsFor(String mediaId) {
         Track track = trackFor(mediaId);
@@ -380,14 +385,24 @@ public final class MainActivity extends ComponentActivity {
         if (lastRawScan != null) applyLastScan(); else refresh();
         message(note);
     }
-    void songDetails(Track track) {
+    void songDetails(Track track) { info(track, false); }
+    private void info(Track track, boolean edit) {
         // Edits are matched to the file's own tags, so wait until the first load has read them.
         if (lastRawScan == null || !lastRawScan.byUri().containsKey(track.uri().toString())) {
             message("Still reading this song. Try again in a moment.");
             return;
         }
-        new TrackDetailsDialog(this, ui, credits, autoLibrary).show(track);
+        if (info != null) return;
+        info = new TrackDetailsDialog(this, ui, credits, autoLibrary);
+        info.show(track, edit);
     }
+    void infoClosed(TrackDetailsDialog closed) {
+        if (info != closed) return;
+        info = null;
+        player.refreshLyrics();
+    }
+    /** Whether saved choices are still being applied, or the library read again. */
+    boolean refreshing() { return scan != null || main.hasCallbacks(republishCredits); }
     void embedTrackCover(Track track, Artwork.Cover cover, Consumer<CoverEmbedder.Outcome> callback) {
         if (track == null || (cover == null && !PendingCovers.has(this, track.uri()))) {
             CoverEmbedder.Outcome failed = new CoverEmbedder.Outcome(
@@ -433,13 +448,17 @@ public final class MainActivity extends ComponentActivity {
                     return;
                 }
             }
-            covers.consent(request.id(), "Android write permission is required. Retry in Song details.", callback);
+            covers.consent(request.id(), "Android write permission is required. Retry in Info.", callback);
             return;
         }
         if (outcome.status() == CoverEmbedder.Status.EMBEDDED || PendingCovers.has(this, request.target().uri()))
             player.artwork.saved(request.target().uri());
         if (outcome.status() == CoverEmbedder.Status.EMBEDDED) refresh();
-        if (started) message(outcome.message());
+        if (info != null && callback == null) info.refreshCover();
+        // Info shows by itself that the cover it just saved is there.
+        boolean shown = info != null && callback != null && (outcome.status() == CoverEmbedder.Status.EMBEDDED
+                || outcome.status() == CoverEmbedder.Status.DEFERRED);
+        if (started && !shown) message(outcome.message());
     }
     void refreshCredits() {
         if (lastRawScan != null) applyLastScan(); else refresh();
@@ -670,6 +689,7 @@ public final class MainActivity extends ComponentActivity {
             creditReadFailed = failedCredits;
             if (rescan) { rescan = false; creditsDirty = false; refresh(); }
             else if (creditsDirty) { creditsDirty = false; creditsChanged(); }
+            if (info != null) info.refresh();
         });
     }
     Track trackFor(String mediaId) { return mediaId == null ? null : byUri.get(mediaId); }

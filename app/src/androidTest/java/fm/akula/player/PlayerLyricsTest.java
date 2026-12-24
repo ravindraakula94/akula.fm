@@ -114,7 +114,7 @@ public class PlayerLyricsTest {
         }
     }
 
-    @Test public void nowPlayingSongDetailsOpensWithoutClosingSheetOrStoppingPlayback() throws Exception {
+    @Test public void nowPlayingInfoOpensWithoutClosingSheetOrStoppingPlayback() throws Exception {
         Instrumentation instr = InstrumentationRegistry.getInstrumentation();
         Context ctx = instr.getTargetContext();
         UiDevice device = UiDevice.getInstance(instr);
@@ -163,10 +163,10 @@ public class PlayerLyricsTest {
                 assertNotNull("Mini-player not found", mini);
                 mini.click();
 
-                // Verify Song details button is visible, enabled, and clickable in header.
-                UiObject2 detailsBtn = device.wait(Until.findObject(By.desc("Song details")), 5000);
-                assertNotNull("Song details button not visible in Now Playing header", detailsBtn);
-                assertTrue("Song details button should be enabled", detailsBtn.isEnabled());
+                // The pencil in the header is visible, enabled, and clickable.
+                UiObject2 detailsBtn = device.wait(Until.findObject(By.desc("Edit info")), 5000);
+                assertNotNull("Edit info button not visible in Now Playing header", detailsBtn);
+                assertTrue("Edit info button should be enabled", detailsBtn.isEnabled());
                 app.onActivity(activity -> {
                     ImageButton btn = field(activity.player, "details");
                     assertNotNull(btn);
@@ -174,10 +174,10 @@ public class PlayerLyricsTest {
                     assertTrue(btn.isEnabled());
                 });
 
-                // Tap Song details -> Song details dialog opens while Now Playing stays open and playing.
+                // Tap it -> Info opens to edit while Now Playing stays open and playing.
                 detailsBtn.click();
-                UiObject2 detailsHeader = device.wait(Until.findObject(By.text("SONG DETAILS")), 5000);
-                assertNotNull("Song details dialog did not open", detailsHeader);
+                UiObject2 detailsHeader = device.wait(Until.findObject(By.text("EDIT INFO")), 5000);
+                assertNotNull("Info did not open", detailsHeader);
 
                 app.onActivity(activity -> {
                     Dialog nowPlaying = field(activity.player, "dialog");
@@ -185,20 +185,20 @@ public class PlayerLyricsTest {
                     assertNotNull("Now Playing dialog should remain open", nowPlaying);
                     assertTrue("Now Playing dialog should still be showing", nowPlaying.isShowing());
                     assertNotNull(controller);
-                    assertTrue("Playback should not stop when opening Song details",
+                    assertTrue("Playback should not stop when opening Info",
                             controller.isPlaying() || controller.getPlayWhenReady());
                 });
 
-                // Dismiss Song details -> Now Playing is still open and playing.
-                UiObject2 closeDetails = device.wait(Until.findObject(By.text("Close")), 5000);
-                assertNotNull("Close button on Song details dialog not found", closeDetails);
+                // Dismiss Info -> Now Playing is still open and playing.
+                UiObject2 closeDetails = device.wait(Until.findObject(By.desc("Close info")), 5000);
+                assertNotNull("Close button on Info not found", closeDetails);
                 closeDetails.click();
-                assertNotNull("Now Playing should remain visible after closing Song details",
+                assertNotNull("Now Playing should remain visible after closing Info",
                         device.wait(Until.findObject(By.desc("Close now playing")), 5000));
                 app.onActivity(activity -> {
                     MediaController controller = field(activity.player, "controller");
                     assertNotNull(controller);
-                    assertTrue("Playback should still be active after closing Song details",
+                    assertTrue("Playback should still be active after closing Info",
                             controller.isPlaying() || controller.getPlayWhenReady());
                 });
             } finally {

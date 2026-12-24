@@ -162,7 +162,7 @@ final class PlaylistsPage {
             labels.add("+ New playlist");
             actions.add(() -> newList(track));
             if (onDetails != null) {
-                labels.add("Song details");
+                labels.add("Info");
                 actions.add(onDetails);
             }
             if (onRemove != null) {

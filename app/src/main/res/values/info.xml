@@ -1,0 +1,6 @@
+<resources>
+    <style name="InfoSheet">
+        <item name="android:windowEnterAnimation">@anim/info_in</item>
+        <item name="android:windowExitAnimation">@anim/info_out</item>
+    </style>
+</resources>

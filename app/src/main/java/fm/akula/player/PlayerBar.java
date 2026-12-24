@@ -316,7 +316,7 @@ final class PlayerBar implements Player.Listener {
         TextView heading = ui.eyebrow("NOW PLAYING");
         heading.setAccessibilityHeading(true);
         ui.grow(header, heading);
-        details = ui.icon(Glyph.Mark.MORE, "Song details", 20, Ui.SOFT, Color.TRANSPARENT, this::openDetails);
+        details = ui.icon(Glyph.Mark.EDIT, "Edit info", 20, Ui.SOFT, Color.TRANSPARENT, this::openDetails);
         details.setVisibility(View.GONE);
         details.setEnabled(false);
         Ui.readAfter(details, heading);

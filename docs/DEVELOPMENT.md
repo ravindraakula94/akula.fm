@@ -71,10 +71,10 @@ These notes describe how features behave in more detail than the
 ### Player and Library
 
 Now Playing uses a bottom sheet with artwork, a timeline, labeled transport
-symbols, and a subtle **Song details** button in the header to inspect or edit
-the current song's artist, album, lyrics, or cover live without stopping
-playback; tap the mini-player to open it. Artwork is read locally
-during playback. Files with no artwork use the illustrated sleeve.
+symbols, and a pencil (**Edit info**) in the header to edit the current song's
+name, lyrics or cover without stopping playback; tap the mini-player to open it.
+Artwork is read locally during playback. Files with no artwork use the
+illustrated sleeve.
 Library and Playlists use numbered song rows with right-aligned durations.
 The segmented Library filter switches between songs, artists, and albums;
 the folder symbol opens **Music folders**. Library rescans automatically
@@ -90,16 +90,16 @@ the extra folder. Opening a file takes far longer than listing it, so
 version's tags in the app's private cache, and later launches open only new or
 changed files. If nothing is on screen yet and some files still need opening,
 Library shows the listed songs first and fills in the tags when the scan
-finishes. **Song details** waits for that, because corrections are matched to a
+finishes. **Info** waits for that, because corrections are matched to a
 file's own tags. Clearing the app's cache only means reading the files once more.
 
 ### Covers
 
 Songs saved from Discover carry the video's thumbnail inside the audio file,
 so the cover survives reinstalling the app and also appears on the lock
-screen and media notification. For any existing library song, open **Song
-details** and use **Generate thumbnails** to search YouTube by track title
-only and pick a thumbnail from the grid. If the player is using the song,
+screen and media notification. For any existing library song, open the
+**Cover** tab in **Info** and use **Find covers on YouTube** to search by track
+title only and pick a thumbnail from the grid. If the player is using the song,
 show the chosen cover immediately but defer writing the audio file until
 the player releases it. Keep only the latest pending choice across restarts.
 Embedding preserves the audio without re-encoding (using container rewriting
@@ -107,7 +107,7 @@ or the bundled FFmpeg stream-copy fallback). Android may require write
 approval for a file this installation didn't save.
 
 When a Discover download can't hold a cover, the app keeps it in private
-storage, which uninstalling clears. **Generate thumbnails** reports that
+storage, which uninstalling clears. The **Cover** tab in **Info** says when
 the file's format can't carry an embedded cover. Earlier versions kept
 every Discover cover only in private storage. After an update, the app
 moves those covers into their songs in the background, keeping each song's
@@ -126,15 +126,15 @@ whole folders or matching names, such as ringtones or voice notes, without
 touching the files. Removed and excluded songs show as **Unavailable track**
 in playlists until you bring them back.
 
-### Song details and lyrics
+### Info
 
 Song details and lyrics are filled in automatically; see [automatic song info](UI-CHECKLIST.md#library-automatic-song-info).
-To inspect why a song or its lyrics weren't matched automatically, open **Song details** from any Library song's **More options** or from the expanded **Now Playing** header:
-- Pick one of the ranked Apple catalog candidates saved by the automatic lookup, or expand **Show lookup log** to see the queries tried and why a match was declined.
-- Expand **Search Apple catalog** to run an on-demand catalog search with an editable query.
-- Expand **Edit manually** to enter a custom Title, Artist, and Album when a track isn't in Apple's catalog, or choose **Use file tags** / **Retry auto-lookup** to revert or recheck.
-- Under **Lyrics**, check the current status and preview, expand **Show lyrics log** to see embedded checks and LRCLIB query/rejection details, tap any suggested candidate to preview and apply it, expand **Search LRCLIB** for a relaxed on-demand search (with optional album), or choose **Retry lyrics lookup** / **Clear manual lyrics**.
-- Under **Cover**, tap **Generate thumbnails** to search YouTube by track title only, inspect any search or embed logs if needed, and tap a thumbnail in the grid to [change the cover](#covers) while preserving saved credits and lyrics.
+**Info** opens from a Library song's **More options** to read: the cover, credits and complete lyrics scroll together. **Edit** turns the same sheet into three tabs. When the artist isn't known, or suggestions wait for a choice, that button asks **Which song is this?** instead. The pencil in **Now Playing** (**Edit info**) opens the tabs directly, and closing them returns there. A choice applies as soon as it's tapped, and the sheet stays open to show the result:
+- **Song** lists the current choice, the ranked Apple catalog candidates saved by the automatic lookup, and **Keep the file's name**. **Search** runs an on-demand catalog search whose results join the list. **Type it yourself** takes a custom title, artist and album. **Look it up again** and **Lookup log** (the queries tried and why a match was declined) are behind **•••**.
+- **Lyrics** lists the words in use and the candidates saved by the lookup. **Search** runs a relaxed LRCLIB search with an optional album. **Look them up again**, which also clears a manual choice, and **Lookup log** (embedded checks and LRCLIB queries and rejections) are behind **•••**.
+- **Cover** shows the song's own cover, then YouTube thumbnails found by track title only after **Find covers on YouTube** is tapped. Tap one to [change the cover](#covers) while preserving saved credits and lyrics. The earlier cover stays in memory until the sheet closes, so it can be put back. A log appears behind **•••** only when there is one.
+
+[TrackDetailsDialog](../app/src/main/java/fm/akula/player/TrackDetailsDialog.java) follows its song by address, because every saved choice makes a new `Track`. It hears about new credits and lyrics through the same callbacks as Library and Now Playing. Closing it cancels lookups and searches, but a choice that was already tapped is still saved.
 
 Credit and lyrics edits stay inside the app; only choosing a cover under **Cover** rewrites the audio file (losslessly, without re-encoding). Playlist membership never changes.
 The Artists view lists separately credited performers. When Apple credits more
