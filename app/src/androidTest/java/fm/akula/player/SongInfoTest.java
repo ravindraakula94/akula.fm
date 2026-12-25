@@ -70,7 +70,7 @@ public class SongInfoTest {
     @Before public void setUp() throws Exception {
         instr.getUiAutomation().grantRuntimePermission(ctx.getPackageName(), Build.VERSION.SDK_INT >= 33
                 ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE");
-        song = publish();
+        song = publish(file);
         await("Android didn't index the fixture", () -> {
             Library.Scan scan = scan();
             if (scan.tracks().isEmpty() || scan.tracks().get(0).duration() <= 0) return false;
@@ -186,6 +186,45 @@ public class SongInfoTest {
             await("The typed name wasn't ticked", () -> device.findObjects(By.clazz("android.widget.RadioButton")).get(0).isChecked());
             assertEquals(TrackCredits.ORIGIN_MANUAL_EDIT, state().origin());
             assertEquals("Window Seat", state().shown().title());
+        }
+    }
+
+    @Test public void lookingAgainSaysSoUntilThatSongsLookupIsOver() throws Exception {
+        lookUp(List.of(match));
+        String busy = file + "Busy";
+        CountDownLatch begun = new CountDownLatch(1), finish = new CountDownLatch(1), again = new CountDownLatch(1), answer = new CountDownLatch(1);
+        TrackDetailsDialog.web = new TrackDetailsDialog.Web() {
+            @Override RecordingMatcher.Report identify(Track track, Library.Info credit) throws InterruptedException {
+                if (track.title().equals(busy)) {
+                    begun.countDown();
+                    finish.await();
+                } else if (track.title().equals(file)) {
+                    again.countDown();
+                    answer.await();
+                }
+                return null;
+            }
+        };
+        Uri second = publish(busy);
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            open(file);
+            find(By.text("Which song is this?")).click();
+            find(By.text("EDIT INFO"));
+            assertTrue("The other song's lookup didn't start", begun.await(20, TimeUnit.SECONDS));
+            find(By.desc("More")).click();
+            find(By.text("Look it up again")).click();
+            find(By.text("Looking it up..."));
+            finish.countDown();
+            assertTrue("This song wasn't looked up again", again.await(20, TimeUnit.SECONDS));
+            SystemClock.sleep(500);
+            assertTrue("Another song's lookup ended it", device.hasObject(By.text("Looking it up...")));
+            answer.countDown();
+            find(By.text("Nothing found for this file's name."));
+            assertFalse(device.hasObject(By.text("Looking it up...")));
+        } finally {
+            finish.countDown();
+            answer.countDown();
+            resolver.delete(second, null, null);
         }
     }
 
@@ -427,9 +466,9 @@ public class SongInfoTest {
         assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out));
         return new Artwork.Cover(out.toByteArray(), 640, 640);
     }
-    private Uri publish() throws Exception {
+    private Uri publish(String name) throws Exception {
         ContentValues v = new ContentValues();
-        v.put(MediaStore.MediaColumns.DISPLAY_NAME, file + ".m4a");
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".m4a");
         v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4");
         v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/AkulaTest/");
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);

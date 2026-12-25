@@ -1,5 +1,6 @@
 package fm.akula.player;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -33,8 +34,14 @@ import java.util.concurrent.Future;
  * as soon as it's tapped. The sheet follows its song by address, because every change makes a new {@link Track}.
  */
 final class TrackDetailsDialog {
-    /** What this screen asks the network for. Tests answer instead. */
+    /** What this screen, and the lookups it shows, ask the network for. Tests answer instead. */
     static class Web {
+        RecordingMatcher.Report identify(Track raw, Library.Info info) throws InterruptedException {
+            return RecordingMatcher.diagnose(raw, info);
+        }
+        AutoLyrics.Report words(Context context, Track song) throws InterruptedException {
+            return AutoLyrics.diagnose(context, song);
+        }
         List<RecordingMatcher.Candidate> songs(String query) throws IOException, InterruptedException {
             return RecordingMatcher.search(query);
         }
@@ -209,10 +216,10 @@ final class TrackDetailsDialog {
         load();
     }
     void refreshLyrics() { load(); }
-    /** The automatic lookups have come to an end, or failed. */
-    void lookedUp() {
-        if (retry == 1) retry = 0;
-        retryLyrics = false;
+    /** The lookup of a song's recording or lyrics is over, whether it found something or not. */
+    void lookedUp(String song, boolean words) {
+        if (!song.equals(uri)) return;
+        if (words) retryLyrics = false; else if (retry == 1) retry = 0;
         load();
     }
 
@@ -415,7 +422,7 @@ final class TrackDetailsDialog {
         store(raw -> {
             if (chosen) credits.resetToAutomatic(raw);
             lookups.retryRecording(now.rawInfo().source());
-        }, "Couldn't look this song up again.", () -> { if (chosen) app.refreshCredits(); });
+        }, "Couldn't look this song up again.", app::refreshCredits);
     }
     void saveLyrics(String key, AutoLyrics.Text text) {
         if (busy()) return;
@@ -438,7 +445,7 @@ final class TrackDetailsDialog {
         loads++;
         render();
         store(raw -> lookups.retryLyrics(raw, now.rawInfo().source(), now.shownInfo().recordingId(), now.shown()),
-                "Couldn't look for lyrics again.", () -> { if (!closed) load(); });
+                "Couldn't look for lyrics again.", app::refreshCredits);
     }
     /** Saves {@code cover} into the song's file. Null tries again with one that is only saved in the app. */
     private void saveCover(Artwork.Cover cover) {

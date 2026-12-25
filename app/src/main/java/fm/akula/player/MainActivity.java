@@ -102,6 +102,9 @@ public final class MainActivity extends ComponentActivity {
     private String pendingCover;
     private Consumer<CoverEmbedder.Outcome> coverCallback;
     private TrackDetailsDialog info;
+    /** The song whose recording or lyrics are being looked up. */
+    private record Lookup(String uri, boolean lyrics) {}
+    private Lookup lookup;
     private final OnBackPressedCallback backCallback = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() {
             if (tab == 0) library.back(); else playlists.back();
@@ -117,8 +120,10 @@ public final class MainActivity extends ComponentActivity {
         hidden = new HiddenTracks(this);
         exclusions = new Exclusions(this);
         credits = new TrackCredits(this);
-        autoLibrary = AutoLibrary.withLyricsDiagnostics(this, credits, this::creditsChanged, this::lyricsChanged,
-                this::lookupFailed, track -> AutoLyrics.diagnose(getApplicationContext(), lyricQuery(track)));
+        autoLibrary = AutoLibrary.withAllDiagnostics(this, credits, this::creditsChanged, this::lyricsChanged, this::lookupFailed,
+                (track, info) -> { looking(track, false); return TrackDetailsDialog.web.identify(track, info); },
+                track -> { looking(track, true); return TrackDetailsDialog.web.words(getApplicationContext(), lyricQuery(track)); });
+        autoLibrary.whenIdle(() -> nextLookup(null));
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         boolean compact = ui.shortLandscape();
         root = ui.col();
@@ -258,6 +263,7 @@ public final class MainActivity extends ComponentActivity {
         main.removeCallbacks(republishCredits);
         creditsDirty = false;
         autoLibrary.pause();
+        lookup = null;
         if (scan != null) { scan.cancel(); scan = null; }
         rescan = false;
         player.disconnect();
@@ -280,11 +286,19 @@ public final class MainActivity extends ComponentActivity {
     String lookupWarning() { return lookupWarning; }
 
     private void lookupFailed(String text) {
-        // Also runs with no text after lookups that went well.
-        if (started && info != null) info.lookedUp();
         if (!started || text.equals(lookupWarning)) return;
         lookupWarning = text;
         library.render();
+    }
+    private void looking(Track track, boolean lyrics) {
+        Lookup next = new Lookup(track.uri().toString(), lyrics);
+        main.post(() -> nextLookup(next));
+    }
+    /** What the last lookup found has been saved once the next one starts, or none is left. */
+    private void nextLookup(Lookup next) {
+        Lookup last = lookup;
+        lookup = started ? next : null;
+        if (last != null && started && info != null) info.lookedUp(last.uri, last.lyrics);
     }
     private void lyricsChanged() {
         if (started && player != null) player.refreshLyrics();

@@ -48,6 +48,7 @@ final class AutoLibrary {
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
     private final Runnable changed, lyricsChanged;
     private final Consumer<String> warnings;
+    private volatile Runnable idle = () -> {};
     private final LruCache<String, Entry> visible = new LruCache<>(2 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Entry value) { return 64 + value.text.body().length() * 2; }
     };
@@ -120,6 +121,9 @@ final class AutoLibrary {
             }
         };
     }
+
+    /** Runs {@code idle} on the UI thread after each round of lookups, also when some of them failed. */
+    void whenIdle(Runnable idle) { this.idle = idle; }
 
     synchronized void submit(Library.Scan raw, Library.Scan resolved) {
         if (closed) return;
@@ -365,6 +369,7 @@ final class AutoLibrary {
                     if (state != snapshot || !java.util.Objects.equals(priority, first)) schedule(0);
                     else if (next != Long.MAX_VALUE) schedule(Math.max(1000, next - System.currentTimeMillis()));
                     if (!failed) post(epochTicket, () -> warnings.accept(""));
+                    post(epochTicket, idle);
                 }
             }
         }
