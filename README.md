@@ -9,7 +9,7 @@ There are no ads, accounts or analytics. akula.fm is a personal,
 non-commercial project, released under the GPL.
 
 <p align="center">
-  <img src="docs/screenshots/library.png" width="260" alt="The Library tab showing a list of songs with their covers">
+  <img src="docs/screenshots/library.png" width="260" alt="The Library tab showing a list of songs with their artists and albums">
   <img src="docs/screenshots/now-playing.png" width="260" alt="Now Playing with a large cover and playback controls">
   <img src="docs/screenshots/discover.png" width="260" alt="Discover search results, each with a thumbnail, video length and view count">
 </p>
@@ -92,7 +92,7 @@ To check the file hash and the signature on a computer, follow step 3 of
 
 | First open | Songs |
 | :---: | :---: |
-| <img src="docs/screenshots/first-run.png" width="260" alt="The first-open Library with the Allow device audio button"> | <img src="docs/screenshots/library.png" width="260" alt="The Songs list with covers, a filter box and the Songs, Artists and Albums buttons"> |
+| <img src="docs/screenshots/first-run.png" width="260" alt="The first-open Library with the Allow device audio button"> | <img src="docs/screenshots/library.png" width="260" alt="The Songs list with a filter box and the Songs, Artists and Albums buttons"> |
 | **Albums** | **An album** |
 | <img src="docs/screenshots/albums.png" width="260" alt="The Albums view listing albums with their artists and track counts"> | <img src="docs/screenshots/album.png" width="260" alt="An open album with its tracks and the Find more button"> |
 
@@ -136,6 +136,10 @@ To check the file hash and the signature on a computer, follow step 3 of
 
 ### Set a sleep timer
 
+<p align="center">
+  <img src="docs/screenshots/sleep-timer.png" width="260" alt="The sleep timer in Now Playing, with the moon at 30 minutes on the wave: 8 songs, ends at 8:35 AM">
+</p>
+
 1. In **Now Playing**, tap the crescent at the top.
 2. Tap a time under the wave, or slide the moon to one in between. You'll see
    how many songs will play, when the music stops and which song it ends with.
@@ -169,9 +173,9 @@ Tap **•••** (**More options**) next to any song in **Library** to see its 
 
 ### Make playlists
 
-<p align="center">
-  <img src="docs/screenshots/playlists.png" width="260" alt="The Playlists tab listing playlists with their track counts">
-</p>
+| Playlists | Add to playlist |
+| :---: | :---: |
+| <img src="docs/screenshots/playlists.png" width="260" alt="The Playlists tab, where each playlist has a small stack of covers and its track count"> | <img src="docs/screenshots/add-to-playlist.png" width="260" alt="Adding a song: New playlist at the top, then all playlists, with a tick on the one that has the song"> |
 
 1. Open the **Playlists** tab and tap **New playlist**. Type a name and tap **Create**.
 2. To add a song, go to **Library**, tap **•••** next to the song and choose
@@ -233,9 +237,9 @@ Good to know:
 
 ### Fix a song's details, lyrics or cover
 
-<p align="center">
-  <img src="docs/screenshots/song-details.png" width="260" alt="The song's Info">
-</p>
+| Info | Edit |
+| :---: | :---: |
+| <img src="docs/screenshots/info.png" width="260" alt="A song's Info with its cover, artist, album, length and lyrics"> | <img src="docs/screenshots/edit-info.png" width="260" alt="Editing a song's Info, with the Song, Lyrics and Cover tabs and a list of choices"> |
 
 akula.fm identifies your songs by itself using Apple's music catalog, and finds
 lyrics on LRCLIB. It does this while the app is open. **Info** shows what it
